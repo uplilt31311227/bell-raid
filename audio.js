@@ -1,0 +1,112 @@
+/* 配樂與音效：全部即時合成，沒有外部音檔。 */
+(function () {
+  'use strict';
+  let ac, master, musicBus, sfxBus, reverb, timer = null, step = 0, nextT = 0, mode = 'off', heat = 0, motif = [];
+  const vol = { music: 0.5, sfx: 0.8 };
+  const cache = {};
+  const SCALE = [0, 3, 5, 7, 10]; // 小調五聲
+  const note = (deg, root) => (root || 110) * Math.pow(2, (SCALE[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5)) / 12);
+
+  function init() {
+    if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return;
+    ac = new C();
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 5;
+    master = ac.createGain(); master.gain.value = 0.75;
+    master.connect(comp).connect(ac.destination);
+    musicBus = ac.createGain(); musicBus.gain.value = vol.music; musicBus.connect(master);
+    sfxBus = ac.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
+    const len = ac.sampleRate * 2.2, ir = ac.createBuffer(2, len, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    reverb = ac.createConvolver(); reverb.buffer = ir;
+    const wet = ac.createGain(); wet.gain.value = 0.32; reverb.connect(wet).connect(master);
+    const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    cache.noise = nb;
+  }
+
+  /* 撥弦（Karplus–Strong），每個音高算一次就存起來。 */
+  function pluckBuf(f) {
+    const k = f.toFixed(1);
+    if (cache[k]) return cache[k];
+    const sr = ac.sampleRate, n = Math.round(sr / f), len = Math.floor(sr * 1.8), b = ac.createBuffer(1, len, sr), d = b.getChannelData(0);
+    const line = new Float32Array(n); let p = 0;
+    for (let i = 0; i < n; i++) line[i] = Math.random() * 2 - 1;
+    for (let i = 0; i < len; i++) { const q = (p + 1) % n; d[i] = line[p]; line[p] = 0.4975 * (line[p] + line[q]); p = q; }
+    return (cache[k] = b);
+  }
+  function play(buf, t, v, bus, o) {
+    o = o || {};
+    const s = ac.createBufferSource(), g = ac.createGain();
+    s.buffer = buf; s.playbackRate.value = o.rate || 1; g.gain.setValueAtTime(v, t);
+    if (o.dur) g.gain.exponentialRampToValueAtTime(0.0008, t + o.dur);
+    let n = s;
+    if (o.filter) { const f = ac.createBiquadFilter(); f.type = o.filter; f.frequency.setValueAtTime(o.f0, t); if (o.f1) f.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur); f.Q.value = o.q || 1; n.connect(f); n = f; }
+    n.connect(g); g.connect(bus); if (o.wet !== false) g.connect(reverb);
+    s.start(t, o.off || 0); s.stop(t + (o.dur || 1.8) + 0.05);
+  }
+  function tone(type, f0, f1, t, dur, v, bus, wet) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(bus); if (wet !== false) g.connect(reverb);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+  const noise = (t, dur, v, filter, f0, f1, q, bus) => play(cache.noise, t, v, bus || sfxBus, { dur, filter, f0, f1, q, off: Math.random() });
+  const pluck = (f, t, v, bus) => play(pluckBuf(f), t, v, bus || sfxBus);
+  const drum = (t, v, bus, f) => { tone('sine', f || 130, 42, t, 0.45, v, bus); noise(t, 0.06, v * 0.5, 'lowpass', 900, 200, 1, bus); };
+
+  function newMotif() { let d = 5 + Math.floor(Math.random() * 3); motif = Array.from({ length: 16 }, (_, i) => { if (i % 2 && Math.random() < 0.55) return null; if (i && Math.random() < 0.25) return null; d += Math.floor(Math.random() * 5) - 2; d = Math.max(3, Math.min(12, d)); return d; }); }
+  function tick() {
+    if (!ac) return;
+    // 分頁被放到背景再回來時，從現在接著播，不要補播一大串
+    if (nextT < ac.currentTime - 0.2) nextT = ac.currentTime + 0.05;
+    while (nextT < ac.currentTime + 0.15) {
+      const s = step % 16, bar = Math.floor(step / 16), bpm = mode === 'battle' ? 88 + heat * 26 : 66, st = 60 / bpm / 4;
+      if (s === 0 && bar % 4 === 0) newMotif();
+      const root = [110, 110, 87.31, 98][Math.floor(bar / 2) % 4];
+      if (s === 0) { tone('triangle', root / 2, root / 2, nextT, st * 15, 0.16, musicBus); tone('sine', root * 1.5, root * 1.5, nextT, st * 15, 0.035, musicBus); }
+      if (motif[s] != null && (mode === 'battle' || s % 4 === 0 || Math.random() < 0.3)) pluck(note(motif[s]), nextT + Math.random() * 0.012, 0.15 + (s % 4 ? 0 : 0.07), musicBus);
+      if (mode === 'battle') {
+        if (s === 0 || s === 6 || (s === 10 && heat > 0.3)) drum(nextT, 0.4 + heat * 0.15, musicBus);
+        if (s % 4 === 2 && heat > 0.25) noise(nextT, 0.04, 0.05 + heat * 0.05, 'highpass', 6000, 6000, 1, musicBus);
+        if (heat > 0.6 && s % 2 === 0) pluck(root * (s % 4 ? 1 : 2) / 2, nextT, 0.16, musicBus);
+        if (heat > 0.6 && (s === 13 || s === 15)) drum(nextT, 0.25, musicBus, 210);
+      }
+      nextT += st; step++;
+    }
+  }
+  function music(m, h) {
+    if (h != null) heat = Math.max(0, Math.min(1, h));
+    if (!ac || m === mode) return;
+    mode = m; clearInterval(timer); timer = null;
+    if (m !== 'off') { step = 0; nextT = ac.currentTime + 0.1; timer = setInterval(tick, 40); }
+  }
+
+  const FX = {
+    tap: t => { noise(t, 0.035, 0.6, 'bandpass', 2600, 1800, 3); },
+    chalk: t => { for (let i = 0; i < 3; i++) noise(t + i * 0.07, 0.06, 0.16, 'bandpass', 3200 + Math.random() * 1500, 2400, 5); },
+    card: t => { noise(t, 0.12, 0.3, 'bandpass', 900, 4200, 1.4); },
+    tick: t => { tone('square', 1150, 900, t, 0.03, 0.16, sfxBus, false); },
+    land: t => { drum(t, 0.7, sfxBus, 170); pluck(note(10), t, 0.4); },
+    clock: t => { tone('sine', 880, 880, t, 0.06, 0.12, sfxBus, false); },
+    right: t => { [5, 7, 9, 10].forEach((d, i) => pluck(note(d, 220), t + i * 0.075, 0.4)); },
+    wrong: t => { tone('triangle', 196, 180, t, 0.3, 0.2, sfxBus); tone('triangle', 147, 130, t + 0.16, 0.5, 0.2, sfxBus); },
+    hit: (t, p) => { p = p || 1; noise(t, 0.09, 0.5, 'bandpass', 700, 5200, 0.8); drum(t + 0.07, 0.6 + 0.2 * p, sfxBus, 150 + 40 * p); noise(t + 0.07, 0.35, 0.3 * p, 'lowpass', 2600, 160, 1); if (p > 1.4) { noise(t + 0.1, 0.9, 0.3, 'lowpass', 1400, 90, 1); pluck(note(0), t + 0.08, 0.6); } },
+    shell: t => { [520, 790, 1240].forEach(f => tone('triangle', f, f * 0.98, t, 0.4, 0.09, sfxBus)); },
+    guard: t => { [330, 495, 660].forEach((f, i) => tone('sine', f, f, t + i * 0.05, 0.7, 0.13, sfxBus)); },
+    roar: t => { const o = [58, 61, 87]; o.forEach(f => tone('sawtooth', f * 1.5, f * 0.8, t, 1.1, 0.09, sfxBus)); noise(t, 1.1, 0.35, 'bandpass', 520, 130, 1.2); },
+    heal: t => { [4, 3, 2, 1].forEach((d, i) => tone('sine', note(d, 220), note(d, 220), t + i * 0.09, 0.3, 0.1, sfxBus)); },
+    bell: t => { [523, 1046 * 1.19, 523 * 2.76].forEach((f, i) => tone('sine', f, f, t, 2.2 - i * 0.5, 0.16 / (i + 1), sfxBus)); },
+    charge: t => { tone('sawtooth', 90, 520, t, 1.1, 0.05, sfxBus); noise(t, 1.1, 0.2, 'bandpass', 300, 5000, 2); },
+    reveal: (t, r) => { const n = r === 'legend' ? 9 : r === 'rare' ? 6 : 3; for (let i = 0; i < n; i++) pluck(note(5 + i, 220), t + i * 0.06, 0.38); if (r === 'legend') { drum(t, 0.9, sfxBus); FX.bell(t + 0.5); noise(t, 1.4, 0.18, 'highpass', 3000, 9000, 1); } },
+    level: t => { [5, 8, 10, 12].forEach((d, i) => tone('triangle', note(d, 220), note(d, 220), t + i * 0.09, 0.35, 0.14, sfxBus)); },
+    win: t => { [[5, 0], [7, .16], [8, .32], [10, .5], [10, .9], [12, 1.05], [15, 1.3]].forEach(([d, x]) => { pluck(note(d, 220), t + x, 0.5); pluck(note(d - 5, 220), t + x, 0.35); }); [0, .5, .9, 1.3].forEach(x => drum(t + x, 0.8, sfxBus)); },
+    retreat: t => { [9, 8, 6, 5].forEach((d, i) => pluck(note(d, 164), t + i * 0.28, 0.45)); }
+  };
+  function sfx(name, arg) { if (!ac || !FX[name] || vol.sfx <= 0) return; try { FX[name](ac.currentTime + 0.005, arg); } catch (e) { console.warn('sfx', name, e); } }
+  function setVol(k, v) { vol[k] = v; if (ac) (k === 'music' ? musicBus : sfxBus).gain.setTargetAtTime(v, ac.currentTime, 0.05); }
+  window.Sound = { init, sfx, music, setVol, vol, names: Object.keys(FX) };
+})();

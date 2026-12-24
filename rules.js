@@ -1,0 +1,325 @@
+/* 課堂討伐：規則核心。瀏覽器與 node（模擬、測試）共用，不碰畫面。 */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Rules = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const CFG = {
+    base: 10,            // 一次普通答對的傷害
+    missRate: 0.4,       // 答錯仍有的傷害
+    growth: 1.2,         // 依「對這一隊有多難」加成：平常越少答對，答對時打得越重
+    chainTime: 0.5,      // 連闖第二題起，一題算半題的時間
+    hpBase: -4, hpSlope: 37, // 魔王血量＝題數 ×（hpBase＋hpSlope×全班答對率），由 simulate.js 校正
+    carryMin: 0.5,       // 帶傷逃走的魔王，下一堂至少回復到這個比例，免得一題就結束
+    levelStep: 0.2,      // 牌每升一級加的傷害
+    maxLevel: 3,
+    fatigue: 0.75,       // 同一隊同一堂每多上場一次，傷害乘上這個數
+    fatigueMin: 0.3,
+    chargeStep: 0.1,     // 其他隊比對一次手勢，自己隊的蓄力增加
+    chargeMax: 0.8,
+    assist: 0.5,         // 其他隊全部比對時，替這一擊多加的傷害（× base），按比例算
+    assistTicket: 8,     // 一堂助攻滿幾次，全隊多一張抽卡券
+    clueBase: 0.15,      // 每一隊都有機會得到線索（刪去一個錯的選項）
+    clueMiss: 0.25,      // 連續答錯一次多加的機會
+    clueSupport: 0.3,    // 教師設定的支援每一級多加的機會
+    chainMult: [0, 1, 1.8, 2.5], // 連闖 n 題全對的倍率
+    helpLimit: 2,        // 每隊每堂最多替別隊代答幾次
+    minDeck: 8,
+    pity: 10,            // 連續幾抽沒有稀有以上就保底
+    rates: { common: 0.7, rare: 0.25, legend: 0.05 },
+    intentEvery: 3
+  };
+
+  const CARDS = {
+    strike:  { name: '直擊', type: 'atk', rar: 'start', text: '答對造成傷害。' },
+    guard:   { name: '護盾', type: 'def', rar: 'start', text: '跳過這題。題目記入待補，補答對後拿回這張牌。' },
+    proxy:   { name: '替身', type: 'sub', rar: 'start', text: '請一隊同意的同學代答，功勞兩隊一起算。一定有線索。' },
+    pierce:  { name: '穿石', type: 'atk', rar: 'common', mult: 1.1, text: '傷害 ×1.1，無視硬殼。' },
+    relay:   { name: '接力', type: 'atk', rar: 'common', text: '上一隊答對時，傷害 ×1.4。' },
+    rescue:  { name: '補位', type: 'atk', rar: 'common', text: '上一隊沒答對時，傷害 ×1.6。' },
+    debut:   { name: '初聲', type: 'atk', rar: 'common', text: '這一隊今天第一次上場時，傷害 ×1.4。' },
+    insight: { name: '慧眼', type: 'atk', rar: 'common', text: '一定得到線索，刪去一個錯的選項。' },
+    chain:   { name: '連環', type: 'atk', rar: 'rare', text: '連闖兩題以上並全對時，傷害再 ×1.4。' },
+    cheer:   { name: '擂鼓', type: 'def', rar: 'rare', text: '跳過這題，每一隊蓄力增加兩格。同樣要補答。' },
+    steady:  { name: '沉著', type: 'atk', rar: 'rare', mult: 1.2, text: '傷害 ×1.2。答錯時仍有六成傷害。' },
+    chorus:  { name: '共鳴', type: 'atk', rar: 'legend', text: '今天每有一隊上過場，傷害增加 12%。' },
+    dawn:    { name: '破曉', type: 'atk', rar: 'legend', mult: 2, text: '傷害 ×2。' }
+  };
+  const RAR = { start: '起始', common: '普通', rare: '稀有', legend: '傳說' };
+
+  const INTENTS = {
+    fog:   { name: '迷霧', text: '接下來三題，作答時間縮短。' },
+    shell: { name: '硬殼', text: '傷害減四成，直到有人答對。' },
+    drain: { name: '趁靜', text: '三題內沒有新的小隊上場，魔王回復少許血量。' },
+    ink:   { name: '潑墨', text: '在任務牌裡多塞一張負面牌。' }
+  };
+
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const pick = (a, r) => a[Math.floor(r() * a.length)];
+  function shuffle(a, r) {
+    a = a.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  let uid = 0;
+  const newCard = id => ({ uid: Date.now().toString(36) + '-' + (uid++).toString(36) + Math.random().toString(36).slice(2, 6), id, lv: 1, days: [], state: 'ok' });
+  // state：ok 可用；owed 等補答；used 本堂用過；sealed 賭輸，封印到下一堂
+
+  /* 起始牌組 8 張：攻擊 5（其中 2 張隨機，所以每個人不同）、護盾 2、替身 1。 */
+  function newSeat(no, r) {
+    const extra = shuffle(Object.keys(CARDS).filter(k => CARDS[k].rar === 'common'), typeof r === 'function' ? r : Math.random).slice(0, 2);
+    const deck = ['strike', 'strike', 'strike', ...extra, 'guard', 'guard', 'proxy'].map(newCard);
+    return { no, absent: false, support: 0, tickets: 0, pity: 0, deck, debts: [], miss: 0, right: 0, asked: 0,
+      acts: 0, swaps: 0, gift: false };
+  }
+
+  /* 新的一堂（＝每次重新開戰）：封印的牌回來，欠著的牌不回來。缺席與老師補的蓄力是開戰前設定的，不能清。 */
+  function startSession(seat) {
+    seat.acts = 0; seat.swaps = 0;
+    seat.deck.forEach(c => { if (c.state !== 'owed') c.state = 'ok'; });
+  }
+
+  /* 依座號順序平均分成 n 隊。只回傳有人出席的隊。 */
+  const teamOf = (no, size, n) => Math.floor((no - 1) * n / size) + 1;
+  /* 老師排過的（seat.team）優先，其餘照座號 */
+  const teamFor = (s, size, n) => s.team >= 1 && s.team <= n ? s.team : teamOf(s.no, size, n);
+  function teamsOf(seats, n) {
+    const out = [];
+    seats.forEach(s => { if (s.absent) return; const id = teamFor(s, seats.length, n); (out[id] || (out[id] = { id, members: [] })).members.push(s); });
+    return out.filter(Boolean);
+  }
+  /* 每隊每堂的數字存在場次裡 */
+  const st = (b, T) => b.t[T.id] || (b.t[T.id] = { acts: 0, charge: 0, assist: 0, assistTotal: 0, helps: 0, skipped: false, miss: 0 });
+  /* 發言人輪流：到目前為止說最少次的人。老師可以換人。 */
+  const speaker = T => T.members.slice().sort((a, b) => (a.said || 0) - (b.said || 0) || a.no - b.no)[0];
+
+  /* 答對率先當作 50%，題數多了才反映真實程度。 */
+  const accuracy = s => (s.right + 2) / (s.asked + 4);
+  const classAccuracy = seats => { const a = seats.filter(s => !s.absent); return a.length ? a.reduce((t, s) => t + accuracy(s), 0) / a.length : 0.5; };
+
+  /* 依勝負微調下一隻魔王的血量，長期勝率會收在八成左右。 */
+  const ease = (e, win) => clamp((e || 1) * (win ? 1.03 : 0.88), 0.5, 1.5);
+
+  /* 牌組養強後魔王也變強，但只抵銷六成，成長仍然有感。 */
+  const RARE_POWER = { start: 1, common: 1.1, rare: 1.2, legend: 1.6 };
+  const classPower = seats => {
+    const c = seats.filter(s => !s.absent).flatMap(s => s.deck).filter(c => CARDS[c.id].type === 'atk');
+    const p = c.length ? c.reduce((t, x) => t + RARE_POWER[CARDS[x.id].rar] * (1 + CFG.levelStep * (x.lv - 1)), 0) / c.length / 1.04 : 1;
+    return 1 + Math.max(0, p - 1) * 0.6;
+  };
+  const newBattle = (questions, carryHp, acc, power) => {
+    const max = Math.round((questions - 0.5) * (CFG.hpBase + CFG.hpSlope * (acc == null ? 0.5 : acc)) * (power || 1));
+    return { max: carryHp ? Math.max(max, carryHp) : max, hp: carryHp ? clamp(carryHp, Math.round(max * CFG.carryMin), max) : max, q: 0, last: null, t: {}, spoke: [], newFace: false,
+      intent: null, fogLeft: 0, shell: false, inks: 1, over: false };
+  };
+
+  const usable = (seat, type) => seat.deck.filter(c => c.state === 'ok' && (!type || CARDS[c.id].type === type));
+  /* 上場的手牌：隊友各出一張，最多五張。剛抽到的好牌（fav）一定先上場，用過才恢復隨機。 */
+  const favOf = (s, u) => s.favUsed ? null : u.find(c => c.uid === s.fav);
+  const played = p => { if (p && p.card.uid === p.seat.fav) p.seat.favUsed = true; };
+  const drawHand = (T, r, onlyAttack) => shuffle(T.members, r).slice(0, 5).map(s => { const u = usable(s, onlyAttack ? 'atk' : null); return u.length ? { seat: s, card: favOf(s, u) || pick(u, r) } : null; }).filter(Boolean);
+
+  const clueChance = (b, T, card) => card && ['insight', 'proxy'].includes(card.id) ? 1
+    : clamp(CFG.clueBase + CFG.clueMiss * st(b, T).miss + CFG.clueSupport * Math.max(...T.members.map(s => s.support)), 0, 1);
+
+  /* 點名：從上場次數最少的隊裡抽，所以每一隊都輪得到。 */
+  function callTeam(b, teams, r) {
+    if (!teams.length) return null;
+    const m = Math.min(...teams.map(T => st(b, T).acts));
+    return pick(teams.filter(T => st(b, T).acts === m), r);
+  }
+  const chargeOf = (b, T) => T.members.some(s => s.gift) ? Math.max(1, st(b, T).charge) : st(b, T).charge;
+  const teamAccuracy = T => T.members.reduce((a, s) => a + accuracy(s), 0) / T.members.length;
+
+  /* 算一次出手的傷害，不改狀態。right：全部答對；chain：連闖題數；assists：其他隊比對手勢的比例，連闖時各題相加。 */
+  function damage(b, T, card, chain, right, assists, why) {
+    // why：傳入陣列就收集看得見的加成。弱隊加成和老師的支援不列出
+    const add = (n, x) => { if (why && x !== 1) why.push(`${n} ×${+x.toFixed(2)}`); };
+    const c = card ? CARDS[card.id] : { mult: 0.8 }; // 沒有牌也能徒手打
+    let m = c.mult || 1;
+    if (card) {
+      m *= 1 + CFG.levelStep * (card.lv - 1);
+      if (card.id === 'relay' && b.last === true) m *= 1.4;
+      if (card.id === 'rescue' && b.last === false) m *= 1.6;
+      if (card.id === 'debut' && st(b, T).acts === 0) m *= 1.4;
+      if (card.id === 'chain' && chain > 1 && right) m *= 1.4;
+      if (card.id === 'chorus') m *= 1 + 0.12 * b.spoke.length;
+    }
+    add(card ? CARDS[card.id].name : '徒手', m); if (st(b, T).acts) add('再次上場', Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts)));
+    add('蓄力', 1 + st(b, T).charge); add(right ? '連闖' : '沒全對', right ? CFG.chainMult[chain] : (card && card.id === 'steady' ? 0.6 : CFG.missRate));
+    if (why && assists) why.push(`助攻 +${Math.round(CFG.base * CFG.assist * assists)}`); if (b.shell && !(card && card.id === 'pierce')) add('硬殼', 0.6);
+    m *= Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts));
+    m *= 1 + chargeOf(b, T);
+    if (right) m *= 1 + CFG.growth * (1 - teamAccuracy(T));
+    m *= right ? CFG.chainMult[chain] : (card && card.id === 'steady' ? 0.6 : CFG.missRate);
+    m += CFG.assist * (assists || 0);
+    if (b.shell && !(card && card.id === 'pierce')) m *= 0.6;
+    return Math.max(1, Math.round(CFG.base * m));
+  }
+
+  /* keep：沒答對的一擊至少留 1 血，最後一擊要靠答對 */
+  function hit(b, n, keep) { n = Math.min(b.hp - (keep ? 1 : 0), Math.max(0, Math.round(n))); b.hp -= n; if (b.hp <= 0) b.over = true; return n; }
+  function heal(b, n) { const o = b.hp; if (!b.over) b.hp = Math.min(b.max, b.hp + Math.round(n)); return b.hp - o; }
+
+  function touch(b, T, who) {
+    if (!b.spoke.includes(T.id)) { b.spoke.push(T.id); b.newFace = true; }
+    st(b, T).acts++; st(b, T).charge = 0; if (who) { who.acts++; who.said = (who.said || 0) + 1; }
+    T.members.forEach(s => { s.gift = false; });
+  }
+
+  /* 其他隊比手勢。ok 是比對的隊。回傳因助攻滿額得券的隊。 */
+  function assist(b, ok) {
+    return ok.filter(T => {
+      const x = st(b, T); x.charge = clamp(x.charge + CFG.chargeStep, 0, CFG.chargeMax); x.assistTotal++;
+      if (++x.assist < CFG.assistTicket) return false;
+      x.assist = 0; T.members.forEach(s => { s.tickets++; }); return true;
+    });
+  }
+
+  /* 記在全隊身上：每人每累計答對三次得一張抽卡券。回傳得券人數。 */
+  function credit(b, T, right) {
+    let n = 0; st(b, T).miss = right ? 0 : st(b, T).miss + 1;
+    T.members.forEach(s => { s.asked++; if (right && ++s.right % 3 === 0) { s.tickets++; n++; } });
+    return n;
+  }
+
+  /* 答對的牌累積天數：在不同日子各答對一次才升級，一天刷不滿。 */
+  function train(card, day) {
+    if (!card || card.lv >= CFG.maxLevel || card.days.includes(day)) return false;
+    card.days.push(day);
+    if (card.days.length > card.lv) { card.lv++; return true; }
+    return false;
+  }
+
+  /* 結算一次出手。play：{seat, card} 或 null（徒手）。
+     bet：賭上這張牌。全對則出牌的人多得一張券，答錯則這張牌封印到下一堂。 */
+  function resolve(b, T, who, play, chain, right, day, bet, assists) {
+    const card = play && play.card;
+    const why = [], out = { dmg: hit(b, damage(b, T, card, chain, right, assists, why), !right), why, levelUp: false, tickets: 0, sealed: false };
+    touch(b, T, who); played(play);
+    out.tickets = credit(b, T, right);
+    if (right) { b.shell = false; out.levelUp = train(card, day); }
+    if (bet && card) { if (right) { play.seat.tickets++; out.tickets++; out.won = true; } else { card.state = 'sealed'; out.sealed = true; } }
+    b.last = right;
+    return out;
+  }
+
+  /* 每隊每堂一次的免費跳過，不靠抽牌運氣。 */
+  function freeSkip(b, T) { if (st(b, T).skipped) return false; st(b, T).skipped = true; b.last = null; return true; }
+  /* 護盾牌：跳過，題目記在出牌的人身上。 */
+  function skip(b, play, q) {
+    played(play); play.card.state = 'owed'; play.seat.debts.push({ card: play.card.uid, q });
+    if (play.card.id === 'cheer') chargeAll(b);
+    b.last = null;
+  }
+  const chargeAll = b => { for (const k in b.t) b.t[k].charge = clamp(b.t[k].charge + CFG.chargeStep * 2, 0, CFG.chargeMax); };
+  function payDebt(seat, i, right) {
+    if (!right) return false;
+    const d = seat.debts.splice(i, 1)[0], c = seat.deck.find(x => x.uid === d.card);
+    if (c) c.state = 'ok';
+    return true;
+  }
+
+  /* 替身：另一隊代答一題，兩隊都算上過場；疲勞只算原本那隊，代答隊之後仍可自己上場。 */
+  function proxyHit(b, T, H, who, play, right, assists) {
+    const why = ['替身 ×1.5'], dmg = hit(b, damage(b, T, null, 1, right, assists, why) * 1.5, !right); played(play);
+    st(b, H).helps++; if (!b.spoke.includes(H.id)) b.spoke.push(H.id); play.card.state = 'used'; touch(b, T, who);
+    const tickets = credit(b, T, right) + credit(b, H, right);
+    if (right) b.shell = false;
+    b.last = right;
+    return { dmg, tickets, why };
+  }
+  const canHelp = (b, H, T) => H.id !== T.id && st(b, H).helps < CFG.helpLimit;
+
+  /* 全班齊答：依比對的隊數算傷害。 */
+  const volley = (b, right, total) => {
+    const n = hit(b, CFG.base * 2 * (total ? clamp(right / total, 0, 1) : 0) * (b.shell ? 0.6 : 1));
+    if (right > 0) b.shell = false;
+    return n;
+  };
+
+  /* 一次出手結束（用掉 n 題）：回合意圖。回傳要播報的事件。teams：有幾隊；全部上過場後就不再趁靜。 */
+  function endTurn(b, r, n, teams) {
+    const ev = [], all = b.spoke.length >= teams, before = Math.floor(b.q / CFG.intentEvery);
+    b.q += n;
+    b.fogLeft = Math.max(0, b.fogLeft - n);
+    if (b.over || Math.floor(b.q / CFG.intentEvery) === before) return ev;
+    if (b.intent === 'drain' && !b.newFace && !all) ev.push({ t: 'drain', n: heal(b, b.max * 0.06) });
+    b.newFace = false;
+    const keys = Object.keys(INTENTS).filter(k => k !== b.intent && !(k === 'fog' && b.noFog) && !(k === 'drain' && all)); // 關掉倒數時沒有迷霧
+    b.intent = pick(keys, r);
+    if (b.intent === 'fog') b.fogLeft = 3;
+    if (b.intent === 'shell') b.shell = true;
+    if (b.intent === 'ink') b.inks++;
+    ev.push({ t: 'intent', id: b.intent });
+    return ev;
+  }
+
+  /* 抽卡。回傳新牌；沒有券就回傳 null。 */
+  function gacha(seat, r, free) {
+    if (!free) { if (seat.tickets < 1) return null; seat.tickets--; }
+    const x = r();
+    let rar = x < CFG.rates.legend ? 'legend' : x < CFG.rates.legend + CFG.rates.rare ? 'rare' : 'common';
+    seat.pity++;
+    if (rar === 'common' && seat.pity >= CFG.pity) rar = 'rare';
+    if (rar !== 'common') seat.pity = 0;
+    const c = newCard(pick(Object.keys(CARDS).filter(k => CARDS[k].rar === rar), r));
+    seat.deck.push(c);
+    const rank = x => x ? ['start', 'common', 'rare', 'legend'].indexOf(CARDS[x.id].rar) : 0;
+    if (seat.favUsed !== false || rank(c) >= rank(seat.deck.find(x => x.uid === seat.fav))) { seat.fav = c.uid; seat.favUsed = false; }
+    return c;
+  }
+  /* 獻牌換抽：用一張可用的牌換一次抽卡，每堂一次，牌組不得少於下限。 */
+  function sacrifice(seat, cardUid, r) {
+    const i = seat.deck.findIndex(c => c.uid === cardUid && c.state === 'ok');
+    if (i < 0 || seat.deck.length < CFG.minDeck || seat.swaps) return null;
+    seat.swaps = 1;
+    seat.deck.splice(i, 1);
+    return gacha(seat, r, true);
+  }
+
+  /* 回家練習換到的東西。燈算人數，不分隊，所以沒練的隊一樣受惠；有上限，不靠少數人。 */
+  const lampSteps = (n, size) => n ? Math.min(4, Math.ceil(n / (size / 8))) : 0;
+  /* k：班級；day：哪一天練的。同一人同一天只算一次，七天內最多兩張券。回傳 null（重複）或 {ticket, card}。 */
+  function claimHome(k, seat, day, lesson, cardId) {
+    const h = seat.home || (seat.home = []); let card = false;
+    if (cardId && CARDS[cardId] && ['common', 'rare'].includes(CARDS[cardId].rar) && !(seat.took || (seat.took = [])).includes(lesson)) { seat.took.push(lesson); seat.deck.push(newCard(cardId)); card = true; }
+    if (h.includes(day)) return card ? { ticket: false, card } : null;
+    const ticket = h.filter(d => Math.abs(d - day) < 7).length < 2; h.push(day); if (h.length > 40) h.shift();
+    if (ticket) seat.tickets++;
+    k.lamps = k.lamps || []; if (!k.lamps.includes(seat.no)) k.lamps.push(seat.no);
+    return { ticket, card };
+  }
+
+  /* 任務翻牌：三張蓋著的牌。 */
+  const MISSION = {
+    card:   { name: '抽卡券', good: true, text: '完成任務的一隊，每人得到抽卡券一張。', need: 'seat' },
+    charge: { name: '全班蓄力', good: true, text: '每一隊的蓄力增加兩格。' },
+    volley: { name: '齊攻機會', good: true, text: '立刻發動一次全班齊答。' },
+    strike: { name: '合力一擊', good: true, text: '魔王直接失去 5% 血量。' },
+    ink:    { name: '墨漬', good: false, text: '魔王回復 4% 血量。' },
+    mist:   { name: '濃霧', good: false, text: '接下來三題，作答時間縮短。' },
+    crust:  { name: '結殼', good: false, text: '魔王長出硬殼，直到有人答對。' }
+  };
+  function missionCards(b, r) {
+    const good = Object.keys(MISSION).filter(k => MISSION[k].good), bad = Object.keys(MISSION).filter(k => !MISSION[k].good && !(k === 'mist' && b.noFog));
+    const nBad = clamp(b.inks, 0, 2);
+    b.inks = Math.max(0, b.inks - 1);
+    return shuffle(shuffle(good, r).slice(0, 3 - nBad).concat(shuffle(bad, r).slice(0, nBad)), r);
+  }
+  function applyMission(b, id, T) {
+    if (id === 'card' && T) T.members.forEach(s => { s.tickets++; });
+    if (id === 'charge') chargeAll(b);
+    if (id === 'strike') return hit(b, b.max * 0.05);
+    if (id === 'ink') return -heal(b, b.max * 0.04);
+    if (id === 'mist') b.fogLeft = 3;
+    if (id === 'crust') b.shell = true;
+    return 0;
+  }
+
+  return { CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, teamsOf, st, speaker,
+    drawHand, clueChance, callTeam, chargeOf, accuracy, classAccuracy, classPower, ease, damage, assist, resolve, freeSkip, skip, payDebt,
+    proxyHit, canHelp, volley, endTurn, gacha, sacrifice, missionCards, applyMission, hit, heal, lampSteps, claimHome };
+});
