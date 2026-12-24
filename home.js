@@ -1,35 +1,61 @@
 /* 回家練習：快練十題、單人書塔、回報碼。規則在 tower.js，短碼在 link.js。 */
 (function () {
   'use strict';
-  const T = window.Tower, R = window.Rules, L = window.LESSONS, RAW = window.ART || {}, STORY = window.STORY, S = window.Sound, LK = window.Link;
+  const T = window.Tower, R = window.Rules, L = window.LESSONS, RAW = window.ART || {}, STORY = window.STORY, S = window.Sound, LK = window.Link, DY = window.Daily;
   const { $, ART, rnd, wait, esc, cut, boss, pt, toast, float, banner, ask, sure, digits, center, blow } = window.UI;
   const KEY = 'class-raid-home-v1', TW = STORY.tower, scene = (lines, o) => UI.scene(lines, { bg: TW.bg, name: TW.name, ...o });
   let H = null; try { H = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* 不能讀就當新的 */ }
   if (!H || !H.mem) H = { seat: 0, mission: null, l: 0, mem: {}, days: {}, best: {}, lost: {}, bring: {}, run: null, told: false, share: true, music: 0.4, sfx: 0.8 };
+  H.daily = { ...DY.fresh(), ...H.daily };
   let warned = false;
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(H)); } catch (e) { if (!warned) toast('這個瀏覽器不能存檔，關掉後進度會不見'); warned = true; } };
   const day = () => LK.dayNo(), memOf = l => H.mem[l.id] || (H.mem[l.id] = {}), lit = () => (H.days[day()] || 0) >= T.CFG.goal, les = () => L[H.l] || L[0];
   const wonBy = l => !!(H.mission && L[H.mission.lesson] === l && H.mission.won), firsts = l => H.mission && L[H.mission.lesson] === l ? H.mission.miss : [];
+  /* 今天的三件事：狀態在 daily.js。關掉以後照樣記，只是不顯示。 */
+  const count = (k, l) => l.qs.filter((_, q) => DY.FITS[k](memOf(l)[q], day())).length;
+  const ctx = () => ({ old: count('old', les()), fresh: count('fresh', les()) });
+  const daily = () => { const D = DY.roll(H.daily, day(), ctx()); D.tasks[0].n = Math.min(T.CFG.goal, H.days[day()] || 0); return D; }, hit = (on, n) => { daily(); DY.hit(H.daily, on, n); };
+  const gift = d => DY.giftOf(d, Object.keys(T.RELICS)), hue = () => $('#app').style.setProperty('--lamp', DY.HUES[H.daily.hue][1]);
   let recent = [], run = null, B = null, busy = false, sel = -1, foeL = null;
 
   /* ---------- 首頁 ---------- */
   function title() {
     run = B = null; S.music('title'); pt.setAmbient('dust'); $('#stage').classList.add('off'); $('#bg').style.cssText = cut(ART.s_book || ART.bg10) + ';opacity:.35';
-    const n = H.days[day()] || 0, l = les(), k = T.known(memOf(l), l.qs.length);
+    hue(); const n = H.days[day()] || 0, l = les(), k = T.known(memOf(l), l.qs.length);
     $('#screen').innerHTML = `<main class="h-main"><div><h1>回家練習</h1><p class="sub">${H.mission ? `任務：${L[H.mission.lesson].key}〈${L[H.mission.lesson].title}〉${H.seat ? `，${H.seat} 號` : ''}` : '選一課，練十題，或去爬塔。'}</p></div>
-      <div class="lamp box ${lit() ? 'lit' : ''}"><span class="fl"></span><div style="flex:1"><b>${lit() ? '今天的燈亮了' : `今天答對 ${n} 題，再 ${T.CFG.goal - n} 題就點亮一盞燈`}</b><br><span class="label">${lit() ? (H.mission ? '把回報碼交給老師，下次全班一起用。' : '輸入老師給的任務碼，燈就能帶回教室。') : '快練和爬塔答對的題都算。'}</span></div></div>
+      ${H.quiet ? `<div class="lamp box ${lit() ? 'lit' : ''}"><span class="fl"></span><div style="flex:1"><b>${lit() ? '今天的燈亮了' : `今天答對 ${n} 題，再 ${T.CFG.goal - n} 題就點亮一盞燈`}</b><br><span class="label">${lit() ? (H.mission ? '把回報碼交給老師，下次全班一起用。' : '輸入老師給的任務碼，燈就能帶回教室。') : '快練和爬塔答對的題都算。'}</span></div></div>` : todayHTML()}
       <div class="h-go"><button class="act box main" data-a="quick"><h3>快練十題</h3><span>約五分鐘。先練錯過和不熟的</span></button><button class="act box" data-a="tower"><h3>${H.run ? '繼續爬塔' : '爬書塔'}</h3><span>${H.run ? '接著上次的地方' : '約十到十五分鐘。最高通過' + (H.best[l.key] ? `第 ${H.best[l.key]} 重` : '：還沒有')}</span></button><button class="act box" data-a="code"><h3>${H.mission ? '回報碼' : '輸入任務碼'}</h3><span>${H.mission ? '交給老師，替全班點燈' : '老師會在課堂上公布'}</span></button></div>
       <div class="bars">${L.map((x, i) => { const g = T.known(memOf(x), x.qs.length); return `<button class="bar box ${i === H.l ? 'on' : ''}" data-l="${i}"><span>${x.key}〈${x.title}〉</span><em><i style="width:${100 * g / x.qs.length}%"></i></em><span class="label">熟練 ${g}／${x.qs.length}</span></button>`; }).join('')}<p class="label">在兩個不同的日子都答對，才算熟練。</p></div>
       <div class="row"><button class="btn box small" data-a="wrong">看錯過的題</button>${H.mission ? '<button class="btn box small" data-a="join">換任務碼</button>' : ''}<button class="btn box small" data-a="opt">設定</button></div>
       <p class="label">進度只存在這台裝置的瀏覽器，不會上傳。</p></main>`;
   }
+  function todayHTML() {
+    const D = daily(), l = lit(), more = D.notes < DY.NOTES.length, wk = D.hues < DY.HUES.length;
+    const sub = D.done ? `${D.read < D.notes ? '阿籤留了一張便條。' : ''}明天書桌上換成${T.RELICS[gift(day() + 1)][1]}。` : `${D.need === 1 ? '隔了幾天，今天做一件就好' : '任選兩件就好'}${more ? '，阿籤會留一張便條' : ''}。`;
+    return `<section class="today box"><div class="lamp ${l ? 'lit' : ''}"><span class="fl"></span><div><b>${D.done ? '今天的份做完了' : '今天的三件事'}</b><br><span class="label">${sub}</span></div></div>
+      <div class="t-list">${D.tasks.map((t, i) => { const d = DY.TASKS[t.id], ok = DY.full(t); return `<button class="t-row ${ok ? 'ok' : ''}" data-t="${i}"><i aria-hidden="true">${ok ? '✓' : ''}</i><span>${ok && t.id === 'lamp' ? (H.mission ? '燈亮了，把回報碼交給老師' : '燈亮了，輸入任務碼就能帶回教室') : d.text}</span><em>${ok ? '完成' : `${t.n}／${d.goal}`}</em></button>`; }).join('')}</div>
+      <div class="t-foot"><span class="label">${wk ? (D.days < DY.CFG.week ? `這週 ${D.days}／${DY.CFG.week} 天，得新燈色` : '這週的燈色拿到了') : ''}</span>${DY.canSwap(D, ctx()) ? '<button class="link" data-a="swap">換沒開始的</button>' : ''}${D.notes ? `<button class="link" data-a="notes">${D.read < D.notes ? '讀便條' : '便條與燈色'}</button>` : ''}</div></section>`;
+  }
+  const swap = () => { const d = H.daily.day; daily(); if (d === H.daily.day) DY.swap(H.daily, ctx()); store(); title(); };
+  /* 點任務直接去做。要找沒看過、錯過的題時，換到題數最多的那一課。 */
+  function goTask(i) {
+    const t = H.daily.tasks[i], k = DY.TASKS[t.id].kind; if (t.id === 'lamp' && DY.full(t)) return code(); if (k === 'tower') return tower();
+    if (DY.FITS[t.id] && !DY.full(t) && count(t.id, les()) < DY.TASKS[t.id].goal - t.n) { const l = L.slice().sort((a, b) => count(t.id, b) - count(t.id, a))[0]; if (l !== les()) { H.l = L.indexOf(l); store(); toast(`這些題在〈${l.title}〉`); } }
+    return quick();
+  }
+  async function notes() {
+    const D = H.daily, was = D.read; D.read = D.notes; store();
+    const v = await ask(`<div class="panel" style="--w:38em"><h2>阿籤的便條</h2><div class="notes scroll">${DY.NOTES.slice(0, D.notes).map((x, i) => `<p class="${i >= was ? 'new' : ''}"><b>${i + 1}</b><span>${esc(x)}</span></p>`).reverse().join('')}</div>${D.hues > 1 ? `<div class="hues"><span class="label">燈色</span>${DY.HUES.slice(0, D.hues).map((h, i) => `<button class="hue ${i === D.hue ? 'on' : ''}" data-v="h${i}" style="--c:${h[1]}">${h[0]}</button>`).join('')}</div>` : ''}<div class="row center" style="margin-top:1.2em"><button class="btn box main" data-v="">返回</button></div></div>`, { esc: true, on: (v, b) => { if (!v) return; D.hue = +v.slice(1); store(); hue(); document.querySelectorAll('.hue').forEach(e => e.classList.toggle('on', e === b)); return false; } });
+    title();
+  }
   $('#screen').onclick = e => {
-    S.init(); const b = e.target.closest('[data-l],[data-a],[data-c],[data-n],[data-r]'); if (!b || b.disabled || busy) return; const d = b.dataset;
+    S.init(); const b = e.target.closest('[data-l],[data-t],[data-a],[data-c],[data-n],[data-r]'); if (!b || b.disabled || busy) return; const d = b.dataset;
     if (d.l) { S.sfx('tap'); H.l = +d.l; store(); return title(); }
+    if (d.t) { S.sfx('tap'); const day0 = H.daily.day; daily(); return day0 === H.daily.day ? goTask(+d.t) : title(); }
     if (d.n) return enter(+d.n);
     if (d.c) return tapCard(+d.c);
     if (d.r) { const r = T.RELICS[d.r]; return toast(r[1] + '：' + r[2]); }
-    const f = { quick, tower, code, join, opt, wrong, end: endTurn, deck: showDeck, home: title, quit }[d.a]; if (f) { S.sfx('tap'); f(); }
+    const f = { quick, tower, code, join, opt, wrong, swap, notes, end: endTurn, deck: showDeck, home: title, quit }[d.a]; if (f) { S.sfx('tap'); f(); }
   };
   addEventListener('keydown', e => {
     if (!B || busy || e.repeat || $('#modal').classList.contains('show')) return;
@@ -59,8 +85,9 @@
   }
 
   async function opt() {
-    const v = await ask(`<div class="panel" style="--w:34em"><h2>設定</h2><div class="form" style="margin-top:1em"><label class="field">配樂音量<input type="range" id="vm" min="0" max="1" step=".05" value="${H.music}"></label><label class="field">音效音量<input type="range" id="vs" min="0" max="1" step=".05" value="${H.sfx}"></label><div class="row"><button class="btn box small" data-v="intro">重看書塔的開頭</button><button class="btn box small" data-v="wipe">清除全部進度</button></div></div><div class="row center" style="margin-top:1.4em"><button class="btn box main" data-v="">完成</button></div></div>`, { esc: true, ready: () => { $('#vm').oninput = e => { H.music = +e.target.value; S.setVol('music', H.music); }; $('#vs').oninput = e => { H.sfx = +e.target.value; S.setVol('sfx', H.sfx); }; } });
+    const v = await ask(`<div class="panel" style="--w:34em"><h2>設定</h2><div class="form" style="margin-top:1em"><label class="field">配樂音量<input type="range" id="vm" min="0" max="1" step=".05" value="${H.music}"></label><label class="field">音效音量<input type="range" id="vs" min="0" max="1" step=".05" value="${H.sfx}"></label><button class="pledge box" data-v="quiet"><span>首頁顯示今天的三件事</span><b>${H.quiet ? '不顯示' : '顯示'}</b></button><div class="row"><button class="btn box small" data-v="intro">重看書塔的開頭</button><button class="btn box small" data-v="wipe">清除全部進度</button></div></div><div class="row center" style="margin-top:1.4em"><button class="btn box main" data-v="">完成</button></div></div>`, { esc: true, ready: () => { $('#vm').oninput = e => { H.music = +e.target.value; S.setVol('music', H.music); }; $('#vs').oninput = e => { H.sfx = +e.target.value; S.setVol('sfx', H.sfx); }; } });
     store();
+    if (v === 'quiet') { H.quiet = !H.quiet; store(); return opt(); }
     if (v === 'intro') await scene(TW.intro, {});
     if (v === 'wipe' && await sure('清除全部進度？', '熟練度、書塔紀錄和任務碼都會清掉，不能復原。', '清除')) { localStorage.removeItem(KEY); return location.reload(); }
     title();
@@ -80,8 +107,9 @@
         if (done) return v === 'next'; done = true; t0 = performance.now(); right = +v === q.a;
         document.querySelectorAll('.opt').forEach(e => { e.disabled = true; e.classList.remove('cut'); e.classList.add(+e.dataset.v === q.a ? 'good' : e.dataset.v === v ? 'bad' : 'fade'); }); S.sfx(right ? 'right' : 'wrong');
         if (right) { const g = document.querySelector('.opt.good').getBoundingClientRect(); pt.burst(g.left + g.width / 2, g.top + g.height / 2, 30, { cols: ['#a8d694', '#f7f7f2', '#f2c94c'], v: 260, kind: 'star', r: 3 }); }
-        T.learn(memOf(l), qi, right, day()); recent.push(qi); const was = lit();
-        if (right) { H.days[day()] = (H.days[day()] || 0) + 1; Object.keys(H.days).slice(0, -30).forEach(d => { delete H.days[d]; }); } store();
+        const m0 = memOf(l)[qi], old = DY.FITS.old(m0, day()), was = lit(); daily(); T.learn(memOf(l), qi, right, day()); recent.push(qi);
+        if (!m0) hit('fresh'); if (right) { if (old) hit('old'); } else hit('miss');
+        if (right) { hit('right'); H.days[day()] = (H.days[day()] || 0) + 1; Object.keys(H.days).slice(0, -30).forEach(d => { delete H.days[d]; }); } store();
         if (!was && lit()) { S.sfx('level'); toast('今天的燈亮了'); }
         $('#after').innerHTML = `<div class="note box"><span><strong class="good-t">${right ? '答對了' : esc(answer(q))}</strong>　${esc(q.n)}</span><button class="btn box main" data-v="next">繼續</button></div>`; $('#after').scrollIntoView({ block: 'nearest' });
         return false;
@@ -92,7 +120,7 @@
 
   /* 快練：十題都答對過一次才結束，答錯的隔幾題再來。 */
   async function quick() {
-    const l = les(), set = []; let ok = 0, one = 0, n = 0; while (set.length < Math.min(10, l.qs.length)) set.push(next(l, set)); const all = set.length, line = set.map(q => ({ q, first: true })), k0 = T.known(memOf(l), l.qs.length);
+    const l = les(), set = []; let ok = 0, one = 0, n = 0; while (set.length < Math.min(10, l.qs.length)) set.push(next(l, set)); daily(); DY.mix(H.daily, set, memOf(l), l.qs.length, firsts(l)); const all = set.length, line = set.map(q => ({ q, first: true })), k0 = T.known(memOf(l), l.qs.length);
     while (line.length) {
       const x = line.shift(), r = await quiz(l, x.q, `<b>快練</b>　完成 ${ok}／${all}${x.first ? '' : '　<b class="tag">再試一次</b>'}`); n++;
       if (r) { ok++; if (x.first) one++; } else line.splice(Math.min(3, line.length), 0, { q: x.q, first: false });
@@ -100,7 +128,7 @@
     }
     S.sfx('win'); for (let i = 0; i < 4; i++) setTimeout(() => pt.burst(innerWidth * rnd(), innerHeight * 0.3, 40, { kind: 'star', r: 4, v: 320, cols: ['#f2c94c', '#93c9e0', '#a8d694'] }), i * 200);
     const up = T.known(memOf(l), l.qs.length) - k0;
-    const v = await ask(`<div class="panel" style="--w:40em"><h2>十題都答對了</h2><div class="stats" style="grid-template-columns:repeat(3,1fr)"><div><div class="num">${one}</div>第一次就對</div><div><div class="num">${all - one}</div>再試後答對</div><div><div class="num">${up > 0 ? '+' + up : 0}</div>新的熟練題</div></div><div class="row center"><button class="btn box" data-v="">回首頁</button><button class="btn box main" data-v="${lit() && H.mission ? 'code' : 'more'}">${lit() && H.mission ? '看回報碼' : '再練十題'}</button></div></div>`, { esc: true });
+    const v = await ask(`<div class="panel" style="--w:40em"><h2>十題都答對了</h2><div class="stats" style="grid-template-columns:repeat(3,1fr)"><div><div class="num">${one}</div>第一次就對</div><div><div class="num">${all - one}</div>再試後答對</div><div><div class="num">${up > 0 ? '+' + up : 0}</div>新的熟練題</div></div>${H.daily.done && !H.quiet ? '<p class="lead">今天的份做完了，可以休息了。</p>' : ''}<div class="row center"><button class="btn box" data-v="">回首頁</button><button class="btn box main" data-v="${lit() && H.mission ? 'code' : 'more'}">${lit() && H.mission ? '看回報碼' : '再練十題'}</button></div></div>`, { esc: true });
     v === 'code' ? code() : v ? quick() : title();
   }
 
@@ -112,9 +140,9 @@
     if (!H.told) { await scene(TW.intro, {}); H.told = true; store(); }
     const l = les(), best = H.best[l.key] || 0, lost = Math.min(T.CFG.comebackMax, H.lost[l.key] || 0), top = Math.min(T.CFG.maxLv, best);
     let lv = top; const v = await ask(`<div class="panel" style="--w:42em"><h2>${l.key}〈${l.title}〉的書塔</h2><p class="lead">八層，頂樓是${l.boss}。每回合先答一題，答對的力氣比較多。</p>${best ? `<div class="row center" style="margin-bottom:1em">${Array.from({ length: top + 1 }, (_, i) => `<button class="btn box small ${i === lv ? 'on' : ''}" data-v="lv${i}">第 ${i + 1} 重</button>`).join('')}</div>` : ''}
-      ${lost ? `<p class="lead">阿籤幫你多帶了 ${lost * T.CFG.comeback} 點生命。</p>` : ''}${wonBy(l) ? `<p class="lead">班上打贏過它，全班的聲音跟著你：生命 +${T.CFG.blessing}。</p>` : ''}<div class="row center"><button class="btn box" data-v="">返回</button><button class="btn box main" data-v="go">出發</button></div></div>`, { esc: true, on: (v, b) => { if (!v.startsWith('lv')) return; lv = +v.slice(2); document.querySelectorAll('[data-v^=lv]').forEach(e => e.classList.toggle('on', e === b)); return false; } });
+      <p class="lead">今天書桌上有${T.RELICS[gift(day())][1]}，帶著走：${T.RELICS[gift(day())][2]}</p>${lost ? `<p class="lead">阿籤幫你多帶了 ${lost * T.CFG.comeback} 點生命。</p>` : ''}${wonBy(l) ? `<p class="lead">班上打贏過它，全班的聲音跟著你：生命 +${T.CFG.blessing}。</p>` : ''}<div class="row center"><button class="btn box" data-v="">返回</button><button class="btn box main" data-v="go">出發</button></div></div>`, { esc: true, on: (v, b) => { if (!v.startsWith('lv')) return; lv = +v.slice(2); document.querySelectorAll('[data-v^=lv]').forEach(e => e.classList.toggle('on', e === b)); return false; } });
     if (!v) return title();
-    run = T.newRun(l.key, lv, { lost, won: wonBy(l) }, rnd); foeL = l; save(); map();
+    run = T.newRun(l.key, lv, { lost, won: wonBy(l) }, rnd); T.addRelic(run, gift(day())); foeL = l; save(); map();
   }
   const relicHTML = () => `<div class="relics">${run.relics.map(k => `<button class="relic" data-r="${k}" aria-label="${T.RELICS[k][1]}">${T.RELICS[k][0]}</button>`).join('')}</div>`;
   const hpHTML = (h, m) => `<div class="hpbar box" style="--h:${h / m}"><span><i class="lag"></i><i class="now"></i></span><b>${h}／${m}</b></div>`;
@@ -133,7 +161,7 @@
     busy = true; S.sfx('land'); run.floor++; run.col = c; (run.path = run.path || []).push(c); const n = run.map[run.floor][c];
     if (n.type !== 'rest' && n.type !== 'event') return fight(n);
     try { if (n.type === 'rest') await rest(); else await event(); } finally { busy = false; }
-    save(); map();
+    hit('up'); save(); map();
   }
   const cardOf = (c, v, p) => { const d = R.CARDS[c.id], t = T.CARDS[c.id]; return `<button class="card ${d.rar}" ${v}><span class="cost">${t.cost}</span><span class="lv" style="left:auto;right:.5em">${c.up ? '強' : ''}</span><div class="art" style="${cut(ART[c.id])}"></div><h4>${d.name}</h4><p>${p == null ? T.text(c) : p}</p></button>`; };
   const showDeck = () => ask(`<div class="panel" style="--w:70em"><h2>這一趟的牌組</h2><div class="hand pick3 scroll">${run.deck.map(c => cardOf(c, 'disabled')).join('')}</div><div class="row center"><button class="btn box main" data-v="">返回</button></div></div>`, { esc: true });
@@ -199,17 +227,18 @@
     if (!o.dmg && !o.block) S.sfx(c.id === 'cheer' ? 'charge' : 'card');
     if (o.dmg || T.CARDS[c.id].type === 'atk') { await blow(o.dmg || '擋住', Math.min(1.8, o.dmg / 14), R.CARDS[c.id].rar === 'legend' ? '#f2c94c' : null, B.tint); ui(); await wait(180); }
     if (o.extra) { await blow(o.extra, 0.3, '#f2c94c', B.tint); ui(); await wait(150); }
+    if (B.n === 3) { hit('three'); store(); }
     busy = false; ui(); if (B.over) return won();
   }
   async function endTurn() {
-    if (!B || busy || !B.turn) return; busy = true; sel = -1; const o = T.endTurn(run, B); ui();
+    if (!B || busy || !B.turn) return; busy = true; sel = -1; const o = T.endTurn(run, B); if (o.blocked) { hit('block', o.blocked); store(); } ui();
     if (o.m.a) { S.sfx('roar'); FX.shake($('#app'), o.dmg ? 12 : 5); const r = $('#me').getBoundingClientRect(); float(o.dmg ? '−' + o.dmg : '擋下了', 'dmg', r.left + r.width / 2, r.top - 40); if (o.dmg) { S.sfx('hit', 0.6); pt.burst(r.left + r.width / 2, r.top, 40, { v: 260, cols: ['#f0907a', '#f7f7f2'] }); } else S.sfx('guard'); }
     else S.sfx(o.m.d ? 'shell' : 'charge');
     if (o.heal) { const [x, y] = center(); float('+' + o.heal, 'dmg heal', x, y); S.sfx('heal'); }
     await wait(850); if (B.over === 'lose') return lost(); return turn();
   }
   async function won() {
-    busy = true; const n = run.map[run.floor][run.col]; boss.goneTo = 1; const [x, y] = center(); for (let i = 0; i < 3; i++) setTimeout(() => pt.burst(x, y, 60, { v: 300, g: -60, life: 1.4, cols: ['#f7f7f2', B.tint] }), i * 160); S.sfx('win'); await wait(1200);
+    busy = true; hit('win'); hit('up'); store(); const n = run.map[run.floor][run.col]; boss.goneTo = 1; const [x, y] = center(); for (let i = 0; i < 3; i++) setTimeout(() => pt.burst(x, y, 60, { v: 300, g: -60, life: 1.4, cols: ['#f7f7f2', B.tint] }), i * 160); S.sfx('win'); await wait(1200);
     if (n.type === 'boss') return top();
     if (T.has(run, 'stamp')) toast(`舊郵票：回復 ${T.heal(run, 4)} 點生命`);
     if (n.type === 'elite') { const p = T.relicPool(run); if (p.length) await giveRelic(T.pick(p, rnd)); }

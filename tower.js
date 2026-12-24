@@ -5,7 +5,7 @@
   else root.Tower = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const CFG = { hp: 45, right: 3, wrong: 2, hand: 5, floors: 8, rest: 0.35, comeback: 6, comebackMax: 3, blessing: 6, lvHp: 0.06, lvDmg: 0.045, maxLv: 10,
+  const CFG = { hp: 40, right: 3, wrong: 2, hand: 5, floors: 8, rest: 0.35, comeback: 6, comebackMax: 3, blessing: 6, lvHp: 0.06, lvDmg: 0.045, maxLv: 10,
     goal: 10 }; // 一天答對幾題，燈就亮
   const C = (cost, n, text, more) => ({ cost, n, text, type: 'atk', ...more });
   const CARDS = {
