@@ -81,6 +81,11 @@
     /* 一道粉筆劃痕，由起點掃到終點。 */
     function slash(x, y, len, ang, col) { add({ kind: 'slash', x, y, r: len, rot: ang, col: col || '#fffdf4', life: 0.42, max: 0.42, seed: Math.random() * 99 }); }
     function ring(x, y, r, col) { add({ kind: 'ring', x, y, r, col: col || '#fffdf4', life: 0.6, max: 0.6 }); }
+    /* 閃電、轉動的弧、一條畫出來的線 */
+    function bolt(x0, y0, x1, y1, col, life, wide) { const n = 11, p = []; for (let i = 0; i <= n; i++) { const k = i / n, j = i && i < n ? Math.hypot(x1 - x0, y1 - y0) * 0.07 : 0; p.push([x0 + (x1 - x0) * k + (Math.random() - 0.5) * 2 * j, y0 + (y1 - y0) * k + (Math.random() - 0.5) * j]); } add({ kind: 'bolt', pts: p, col, life: life || 0.4, max: life || 0.4, wide: wide || 1 }); }
+    function arc(x, y, r, o) { add(Object.assign({ kind: 'arc', x, y, r, rot: Math.random() * 6.28, vr: 9, span: 4, flat: 1, wide: 8, max: o.life }, o)); }
+    function path(pts, o) { add(Object.assign({ kind: 'path', pts, x0: o.x, y0: o.y, wide: 10, grow: 0, max: o.life }, o)); }
+    const trail = (pts, n) => { c.beginPath(); for (let i = 0; i < n; i++) i ? c.lineTo(pts[i][0], pts[i][1]) : c.moveTo(pts[i][0], pts[i][1]); c.stroke(); };
     /* 飛向目標的光點（出牌打怪） */
     function fly(x0, y0, x1, y1, col, done) {
       const t0 = performance.now(), D = 380;
@@ -106,6 +111,12 @@
         else if (p.kind === 'petal') { if (quiet) continue; c.globalAlpha = Math.min(0.75, k * 6, (p.max - p.life)); c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.scale(1, 0.55 + 0.4 * Math.sin(p.life * 2 + p.r)); c.beginPath(); c.ellipse(0, 0, p.r, p.r * 0.62, 0, 0, 6.3); c.fill(); c.restore(); }
         else if (p.kind === 'star') { c.globalAlpha = Math.min(1, k * 2); c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillRect(-p.r * 1.6, -p.r * 0.25, p.r * 3.2, p.r * 0.5); c.fillRect(-p.r * 0.25, -p.r * 1.6, p.r * 0.5, p.r * 3.2); c.restore(); }
         else if (p.kind === 'ring') { c.globalAlpha = k * 0.8; c.lineWidth = 10 * k + 1; c.beginPath(); c.arc(p.x, p.y, p.r * (1 - k * k), 0, 6.3); c.stroke(); }
+        else if (p.kind === 'bolt') { c.lineJoin = 'round'; for (const [a, l, s] of [[0.25, 16, p.col], [0.8, 6, p.col], [1, 2.4, '#fffdf4']]) { c.globalAlpha = Math.min(1, k * 2) * a; c.lineWidth = l * p.wide; c.strokeStyle = s; trail(p.pts, p.pts.length); } }
+        else if (p.kind === 'arc') { c.save(); c.translate(p.x, p.y); c.scale(1, p.flat); c.rotate(p.rot); for (let j = 0; j < 3; j++) { c.globalAlpha = Math.min(1, k * 2.5, (p.max - p.life) * 8) * (0.9 - j * 0.28); c.lineWidth = Math.max(1, p.wide - j * 2.5); c.beginPath(); c.arc(0, 0, p.r + j * p.wide * 0.9, j * 0.35, p.span - j * 0.5); c.stroke(); } c.restore(); }
+        else if (p.kind === 'path') { // grow：前面這段時間用來把線畫出來；有 tx 就飛過去
+          const g = 1 - k, n = p.grow ? Math.max(2, Math.ceil(p.pts.length * Math.min(1, g / p.grow))) : p.pts.length, m = p.tx == null ? 0 : Math.max(0, (g - p.grow) / (1 - p.grow)) ** 2, z = 1 + m * 0.6; c.save(); c.translate(p.x0 + ((p.tx || 0) - p.x0) * m, p.y0 + ((p.ty || 0) - p.y0) * m); c.scale(z, z); c.lineJoin = c.lineCap = 'round';
+          for (const [a, l, s] of [[0.22, 2.6, p.col], [0.85, 1, p.col], [1, 0.35, '#fffdf4']]) { c.globalAlpha = Math.min(1, k * (p.tx == null ? 3 : 8)) * a; c.lineWidth = p.wide * l; c.strokeStyle = s; trail(p.pts, n); } c.restore();
+        }
         else if (p.kind === 'slash') {
           c.save(); c.translate(p.x, p.y); c.rotate(p.rot); const g = 1 - k, a = Math.min(1, g * 4), L = p.r; c.globalAlpha = Math.min(1, k * 2.4);
           for (let j = 0; j < 9; j++) { const o = (j - 4) * 4.4, s = Math.sin(p.seed + j * 12.9) * 0.12; c.lineWidth = 5.5 - Math.abs(j - 4) * 0.9; c.beginPath(); c.moveTo(-L / 2 + L * Math.max(0, g * 1.4 - 0.5) + s * L, o); c.quadraticCurveTo(0, o - 34, -L / 2 + L * (a - Math.abs(s)), o * 0.4); c.stroke(); }
@@ -114,7 +125,7 @@
       }
       c.globalAlpha = 1;
     }
-    return { draw, burst, slash, ring, fly, setAmbient: k => { ambient = AMB[k] ? k : null; } };
+    return { draw, burst, slash, ring, fly, bolt, arc, path, setAmbient: k => { ambient = AMB[k] ? k : null; } };
   }
 
   function shake(el, power) {

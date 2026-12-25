@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const R = window.Rules, L = window.LESSONS, RAW = window.ART || {}, STORY = window.STORY || {}, S = window.Sound;
-  const GC = window.Classroom;
+  const GC = window.Classroom, AR = window.Arsenal;
   const { $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, calm, sure, cardHTML, digits, center, blow, shut } = window.UI;
   const scene = (lines, o) => UI.scene(lines, { ...o, readers: K() ? teams() : [] }); // 每一句由一隊唸
 
@@ -191,11 +191,13 @@
       <button class="pledge box" data-v="timer"><span>作答倒數</span><b id="tm">${save.timer ? '開' : '關'}</b></button>
       <button class="pledge box" data-v="story"><span>劇情</span><b id="sy">${save.story !== false ? '開' : '關'}</b></button>
       <button class="pledge box" data-v="fail"><span>失敗機制<br><span class="label">魔王會吞書頁，吞光就輸。下一場開戰時生效</span></span><b id="fa">${FAIL[save.fail || 'std']}</b></button>
-      <div class="row"><button class="btn box small" data-v="full">全螢幕</button><button class="btn box small" data-v="out">匯出備份</button><button class="btn box small" data-v="in">匯入備份</button><button class="btn box small" data-v="odds">抽卡機率</button></div></div>
+      <button class="pledge box" data-v="fin"><span>最後一擊<br><span class="label">魔王快倒下時，選武器畫圖形。下一場開戰時生效</span></span><b id="fi">${save.fin !== false ? '開' : '關'}</b></button>
+      <div class="row"><button class="btn box small" data-v="wand">體感手機</button><button class="btn box small" data-v="full">全螢幕</button><button class="btn box small" data-v="out">匯出備份</button><button class="btn box small" data-v="in">匯入備份</button><button class="btn box small" data-v="odds">抽卡機率</button></div></div>
       <div class="row center" style="margin-top:1.4em"><button class="btn box main" data-v="ok">完成</button></div></div>`, {
       ready: () => { $('#vm').oninput = e => { save.music = +e.target.value; S.setVol('music', save.music); }; $('#vs').oninput = e => { save.sfx = +e.target.value; S.setVol('sfx', save.sfx); }; },
       on: v => {
         if (v === 'story') { save.story = save.story === false; $('#sy').textContent = save.story ? '開' : '關'; return false; }
+        if (v === 'fin') { save.fin = save.fin === false; $('#fi').textContent = save.fin ? '開' : '關'; return false; }
         if (v === 'fail') { const a = Object.keys(FAIL); save.fail = a[(a.indexOf(save.fail || 'std') + 1) % a.length]; $('#fa').textContent = FAIL[save.fail]; return false; }
         if (v === 'timer') { save.timer = !save.timer; $('#tm').textContent = save.timer ? '開' : '關'; return false; }
         if (v === 'full') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => toast('這個瀏覽器不支援全螢幕')); return false; }
@@ -204,7 +206,7 @@
       }
     });
     store();
-    if (v === 'odds') { await odds(); return options(); }
+    if (v === 'odds') { await odds(); return options(); } if (v === 'wand') { await AR.pair(); return options(); }
     B ? battleUI() : title();
   }
   function backup(tag) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(save)], { type: 'application/json' })); a.download = '鐘響討伐備份' + tag + '-' + today() + '.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
@@ -267,7 +269,7 @@
       const miss = m0.filter(n => !stuck.includes(n)), rest = R.shuffle(l.qs.map((_, n) => n).filter(n => !m0.includes(n)), rnd);
       const order = [...R.shuffle(stuck, rnd), ...R.shuffle(miss, rnd)]; order.forEach((m, n) => rest.splice(Math.min(rest.length, n * 2 + 1), 0, m));
       seats().forEach(R.startSession);
-      s = k.battles[l.id] = { b: R.newBattle(k.questions, carry, R.classAccuracy(seats()), R.classPower(seats()) * (k.ease || 1), { mode: save.fail || 'std', par: R.parOf(k.grd), ratio }), again: !!lost, order: rest, stuck, requeue: [], used: 0, plan: k.questions, day, stats: { right: 0, total: 0, best: 0, miss: [] } };
+      s = k.battles[l.id] = { b: R.newBattle(k.questions, carry, R.classAccuracy(seats()), R.classPower(seats()) * (k.ease || 1), { mode: save.fail || 'std', par: R.parOf(k.grd), ratio, fin: save.fin !== false }), again: !!lost, order: rest, stuck, requeue: [], used: 0, plan: k.questions, day, stats: { right: 0, total: 0, best: 0, miss: [] } };
       // 回家練習點亮的燈，換成每一隊一樣多的蓄力
       const n = (k.lamps || []).length; if (n) { s.lamps = n; k.lamps = []; teams().forEach(T => { R.st(s.b, T).charge = R.lampSteps(n, k.size) * R.CFG.chargeStep; }); }
     }
@@ -414,6 +416,7 @@
 
   /* ---------- 攻擊演出 ---------- */
   async function strike(n, power, col) {
+    if (!n) return; // 剩 1 血時只有武器打得倒，不演空揮
     await blow(n, power, col, cur.tint);
     battleUI(); await wait(650);
     if (!bt().over) say(R.pick(power > 1 ? cur.hurt : ['再來。', '還沒完。', '下一個是誰？'], rnd));
@@ -421,9 +424,15 @@
   }
   async function healShow(n) { if (n <= 0) return; const [x, y] = center(); S.sfx('heal'); float('+' + n, 'dmg heal', x, y); battleUI(); await wait(800); }
 
+  /* 最後一擊：血量見底後，答對的隊揮一次武器。T：這次出手的隊 */
+  async function finale(T) {
+    const b = bt(); if (!R.finReady(b)) return; const k = K(), best = k.arms || (k.arms = {});
+    const h = await AR.choose(T, { hp: b.hp, max: b.max, best }), n = R.finHit(b, h.w.power, window.Arms.force(h.s)); if (h.pts !== h.w.shape) best[h.w.id] = Math.max(best[h.w.id] || 0, Math.round(h.s * 100));
+    B.stats.best = Math.max(B.stats.best, n); await AR.show(h, n); battleUI(); if (!b.over) { say(R.pick(cur.hurt, rnd)); toast(`牠還剩 ${b.hp} 血。再答對一題，就能再揮一次`); } await wait(700);
+  }
   /* 一次出手結束：推進題數、魔王意圖、勝敗。 */
-  async function finish(times, cost) {
-    B.used += cost;
+  async function finish(times, cost, T) {
+    B.used += cost; if (T) await finale(T);
     for (const e of R.endTurn(bt(), rnd, times, teams().length)) {
       if (e.t === 'page') { await pageHit(e); if (bt().edge) await lastPage(); if (bt().lost) break; }
       if (e.t === 'drain') await healShow(e.n);
@@ -469,7 +478,7 @@
       const H = await pickTeam('哪一隊願意代答？', '先問過他們。答對了，功勞兩隊一起算。', o => R.canHelp(b, o, T)); if (!H) return 'again';
       snap(); const rest = others.filter(o => o.id !== H.id), qi = nextQ(), a = await question(cur, qi, { who: `第 ${T.id} 隊＋第 ${H.id} 隊`, sub: `由第 ${H.id} 隊說答案`, clue: true, fog: b.fogLeft > 0, others: rest }); record(qi, a.right); ward(a.ok.length + (a.right ? 2 : 0));
       const full = R.assist(b, a.ok), out = R.proxyHit(b, T, H, x.who, h, a.right, a.ok.length / (rest.length || 1)); B.stats.best = Math.max(B.stats.best, out.dmg);
-      toast(out.why.join('　')); await strike(out.dmg, a.right ? 1.5 : 0.4, '#93c9e0'); await broke(out); await news(a.ok, full, out.tickets); return finish(1, 1);
+      toast(out.why.join('　')); await strike(out.dmg, a.right ? 1.5 : 0.4, '#93c9e0'); await broke(out); await news(a.ok, full, out.tickets); return finish(1, 1, a.right && T);
     }
     const bet = await chooseBet(h); if (!bet) return 'again';
     snap(); let ok = true, n = 0; const helped = [], full = [];
@@ -478,7 +487,7 @@
     toast(out.why.join('　')); await strike(out.dmg, ok ? 0.8 + bet.chain * 0.35 : 0.3, card && R.CARDS[card.id].rar === 'legend' ? '#f2c94c' : null);
     if (out.levelUp) { S.sfx('level'); toast(`${h.seat.no} 號的${R.CARDS[card.id].name}升級了`); await wait(1000); }
     if (bet.pledge) { S.sfx(ok ? 'reveal' : 'shell', 'rare'); toast(ok ? `賭贏了，${h.seat.no} 號多一張抽卡券` : `${R.CARDS[card.id].name}封印到下一堂`); await wait(1000); }
-    await broke(out); await news(helped, full, out.tickets - (out.won ? 1 : 0)); return finish(n, 1 + (n - 1) * R.CFG.chainTime);
+    await broke(out); await news(helped, full, out.tickets - (out.won ? 1 : 0)); return finish(n, 1 + (n - 1) * R.CFG.chainTime, ok && T);
   }
   async function broke(o) { if (o.broke == null || bt().over) return; S.sfx(o.broke ? 'level' : 'shell'); battleUI(); toast(o.broke ? '破招成功，這次大招打不出來' : '大家一起守'); await wait(1100); }
   /* 把功勞說出來：誰助攻、誰得券。 */
@@ -515,7 +524,7 @@
     record(qi, ok.length * 2 >= all.length); ward(ok.length); const full = R.assist(bt(), ok);
     const d = R.volley(bt(), ok.length, all.length); B.stats.best = Math.max(B.stats.best, d);
     if (d) { for (let i = 0; i < 6; i++) { const [x, y, w] = center(); setTimeout(() => pt.fly(innerWidth * (0.1 + 0.16 * i), innerHeight, x + (rnd() - 0.5) * w * 0.3, y, i % 2 ? '#f2c94c' : '#f7f7f2'), i * 60); } await wait(300); await strike(d, 0.6 + ok.length / all.length); }
-    await news(ok, full, 0); return finish(1, 1);
+    await news(ok, full, 0); return finish(1, 1, ok.length * 2 >= all.length && R.callTeam(bt(), all, rnd));
   }
 
   async function task() {
@@ -531,7 +540,7 @@
     let who = null; if (got === 'card') who = await pickTeam('抽卡券給哪一隊？', '選完成任務的隊，隊上每人一張', () => true) || R.pick(teams(), rnd);
     const n = R.applyMission(bt(), got, who);
     if (who) toast(`第 ${who.id} 隊每人得到抽卡券一張`);
-    if (n > 0) await strike(n, 1.2); if (n < 0) await healShow(-n);
+    if (got === 'strike') { await strike(n, 1.2); const T = R.callTeam(bt(), teams(), rnd); if (T) await finale(T); } if (n < 0) await healShow(-n);
     store(); battleUI();
     if (bt().over) return victory();
     if (got === 'volley') return volley();
@@ -704,10 +713,10 @@
   }
 
   async function menu() {
-    const v = await ask(`<div class="panel" style="--w:30em"><h2>選單</h2><div class="form" style="margin-top:1em">${[['deck', '牌組、抽卡、補答'], ['group', '分組'], ['seat', '座位設定'], ['how', '玩法說明'], ['opt', '設定'], ['end', '提早收兵'], ['home', '回標題（保留進度）']].map(x => `<button class="btn box" data-v="${x[0]}">${x[1]}</button>`).join('')}<button class="btn box main" data-v="">繼續打</button></div></div>`, { esc: true });
-    if (v === 'deck') return deck(); if (v === 'seat') return seatAdmin(); if (v === 'group') return groups(); if (v === 'opt') return options(); if (v === 'home') { store(); return title(); }
+    const v = await ask(`<div class="panel" style="--w:30em"><h2>選單</h2><div class="form" style="margin-top:1em">${[['deck', '牌組、抽卡、補答'], ['group', '分組'], ['seat', '座位設定'], ['wand', '體感手機'], ['how', '玩法說明'], ['opt', '設定'], ['end', '提早收兵'], ['home', '回標題（保留進度）']].map(x => `<button class="btn box" data-v="${x[0]}">${x[1]}</button>`).join('')}<button class="btn box main" data-v="">繼續打</button></div></div>`, { esc: true });
+    if (v === 'deck') return deck(); if (v === 'seat') return seatAdmin(); if (v === 'group') return groups(); if (v === 'opt') return options(); if (v === 'wand') return AR.pair(); if (v === 'home') { store(); return title(); }
     if (v === 'end') { if (await sure('現在收兵？', '魔王帶傷逃走，下一堂接著打。', '收兵')) return retreat(); }
-    if (v === 'how') await ask(`<div class="panel" style="--w:58em"><h2>玩法</h2><div class="form" style="font-size:1.2em;margin:1em 0"><p><b class="tag">小隊上場</b>　隊友各出一張牌，討論後由代表說答案。</p>${bt().mode ? '<p><b class="tag">書頁</b>　牠每三題吞一次書頁，吞光就輸。每一隊比對手勢都能護住書頁，護盾牌多擋一頁。吞之前，全班舉手選守、攻或破招。</p>' : ''}<p><b class="tag">助攻</b>　其他隊用手指比答案，答對了就替這一擊加傷害，自己隊也蓄力。</p><p><b class="tag">連闖</b>　先決定連對幾題再看題目。答錯仍有四成傷害。</p><p><b class="tag">跳過</b>　每隊每堂一次，護盾牌另計。跳過的題會再回來。</p><p><b class="tag">替身牌</b>　請另一隊代答，功勞兩隊一起算。</p><p><b class="tag">抽卡券</b>　每累計答對三次、助攻滿 ${R.CFG.assistTicket} 次、賭牌賭贏、打完一場。</p></div><div class="row center"><button class="btn box main" data-v="1">知道了</button></div></div>`, { esc: true });
+    if (v === 'how') await ask(`<div class="panel" style="--w:58em"><h2>玩法</h2><div class="form" style="font-size:1.2em;margin:1em 0"><p><b class="tag">小隊上場</b>　隊友各出一張牌，討論後由代表說答案。</p>${bt().mode ? '<p><b class="tag">書頁</b>　牠每三題吞一次書頁，吞光就輸。每一隊比對手勢都能護住書頁，護盾牌多擋一頁。吞之前，全班舉手選守、攻或破招。</p>' : ''}<p><b class="tag">助攻</b>　其他隊用手指比答案，答對了就替這一擊加傷害，自己隊也蓄力。</p><p><b class="tag">連闖</b>　先決定連對幾題再看題目。答錯仍有四成傷害。</p><p><b class="tag">跳過</b>　每隊每堂一次，護盾牌另計。跳過的題會再回來。</p><p><b class="tag">替身牌</b>　請另一隊代答，功勞兩隊一起算。</p>${bt().fin ? '<p><b class="tag">最後一擊</b>　牠剩兩成血時，答對的隊選一把武器，畫出圖形。越像打得越重。沒倒下，再答對一題就能再揮。</p>' : ''}<p><b class="tag">抽卡券</b>　每累計答對三次、助攻滿 ${R.CFG.assistTicket} 次、賭牌賭贏、打完一場。</p></div><div class="row center"><button class="btn box main" data-v="1">知道了</button></div></div>`, { esc: true });
   }
 
   /* ---------- 進入點 ---------- */
