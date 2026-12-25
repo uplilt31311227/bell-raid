@@ -50,7 +50,7 @@ window.UI = (function () {
 
   function cardHTML(c, o) {
     o = o || {}; const d = R.CARDS[c.id], st = { owed: '待補答', used: '本堂用過', sealed: '封印中' }[c.state];
-    return `<${o.tag || 'button'} class="card ${d.rar} ${o.cls || ''}" ${o.v != null ? `data-v="${o.v}"` : ''}><span class="lv">${c.lv > 1 ? '+' + (c.lv - 1) : ''}</span><span class="rr">${R.RAR[d.rar]}</span><div class="art" style="${cut(ART[c.id])}"></div><h4>${d.name}</h4><p>${d.text}</p>${st && !o.plain ? `<span class="st">${st}</span>` : ''}</${o.tag || 'button'}>`;
+    return `<${o.tag || 'button'} class="card ${d.rar} ${o.cls || ''}" ${o.v != null ? `data-v="${o.v}"` : ''}><span class="lv">${c.lv > 1 ? '+' + (c.lv - 1) : ''}</span><span class="rr">${R.RAR[d.rar]}</span><div class="art" style="${cut(ART[c.id])}"></div><h4>${d.name}</h4><p>${o.ward && d.ward || ''}${d.text}</p>${st && !o.plain ? `<span class="st">${st}</span>` : ''}</${o.tag || 'button'}>`;
   }
 
   /* 數字鍵選第幾個。剛換畫面的一瞬間不收，免得連按。 */
@@ -93,5 +93,5 @@ window.UI = (function () {
     float(n, 'dmg' + (power > 1.4 ? ' big' : ''), x + (rnd() - 0.5) * w * 0.2, y - w * 0.12);
   }
 
-  return { $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, calm, sure, cardHTML, digits, scene, center, blow };
+  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, calm, sure, cardHTML, digits, scene, center, blow };
 })();

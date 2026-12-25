@@ -28,12 +28,20 @@
     minDeck: 8,
     pity: 10,            // 連續幾抽沒有稀有以上就保底
     rates: { common: 0.7, rare: 0.25, legend: 0.05 },
-    intentEvery: 3
+    intentEvery: 3,
+    // 失敗機制：全班共用的書頁。護頁＝這幾題比對手勢的平均比例 ÷ 這班平常的比例，1 就是和平常一樣
+    windup: 3,           // 每隔幾題出一次大招
+    guardDef: 1.3,       // 選「守」時護頁的倍率
+    stance: { def: 0.8, atk: 1.5, break: 0.85 }, // 三種選擇的傷害倍率
+    gestPrior: [0.45, 6], // 還沒有紀錄時，假設比對的比例與份量（題）
+    gestRange: [0.3, 0.8]
   };
+  // pages：幾張書頁；full：護頁到多少就全擋；half：到多少只少 1 頁
+  const MODES = { std: { pages: 5, full: 1.24, half: 1.1 }, hard: { pages: 3, full: 1.24, half: 1.1 } };
 
   const CARDS = {
     strike:  { name: '直擊', type: 'atk', rar: 'start', text: '答對造成傷害。' },
-    guard:   { name: '護盾', type: 'def', rar: 'start', text: '跳過這題。題目記入待補，補答對後拿回這張牌。' },
+    guard:   { name: '護盾', type: 'def', rar: 'start', ward: '擋下 1 頁。', text: '跳過這題。題目記入待補，補答對後拿回這張牌。' },
     proxy:   { name: '替身', type: 'sub', rar: 'start', text: '請一隊同意的同學代答，功勞兩隊一起算。一定有線索。' },
     pierce:  { name: '穿石', type: 'atk', rar: 'common', mult: 1.1, text: '傷害 ×1.1，無視硬殼。' },
     relay:   { name: '接力', type: 'atk', rar: 'common', text: '上一隊答對時，傷害 ×1.4。' },
@@ -41,7 +49,7 @@
     debut:   { name: '初聲', type: 'atk', rar: 'common', text: '這一隊今天第一次上場時，傷害 ×1.4。' },
     insight: { name: '慧眼', type: 'atk', rar: 'common', text: '一定得到線索，刪去一個錯的選項。' },
     chain:   { name: '連環', type: 'atk', rar: 'rare', text: '連闖兩題以上並全對時，傷害再 ×1.4。' },
-    cheer:   { name: '擂鼓', type: 'def', rar: 'rare', text: '跳過這題，每一隊蓄力增加兩格。同樣要補答。' },
+    cheer:   { name: '擂鼓', type: 'def', rar: 'rare', ward: '擋下 1 頁。', text: '跳過這題，每一隊蓄力增加兩格。同樣要補答。' },
     steady:  { name: '沉著', type: 'atk', rar: 'rare', mult: 1.2, text: '傷害 ×1.2。答錯時仍有六成傷害。' },
     chorus:  { name: '共鳴', type: 'atk', rar: 'legend', text: '今天每有一隊上過場，傷害增加 12%。' },
     dawn:    { name: '破曉', type: 'atk', rar: 'legend', mult: 2, text: '傷害 ×2。' }
@@ -117,11 +125,44 @@
     const p = c.length ? c.reduce((t, x) => t + RARE_POWER[CARDS[x.id].rar] * (1 + CFG.levelStep * (x.lv - 1)), 0) / c.length / 1.04 : 1;
     return 1 + Math.max(0, p - 1) * 0.6;
   };
-  const newBattle = (questions, carryHp, acc, power) => {
+  /* o.mode：std／hard，沒給就沒有失敗機制；o.par：這班平常比對的比例；o.ratio：上次失敗後魔王剩的血量比例 */
+  const newBattle = (questions, carryHp, acc, power, o) => {
     const max = Math.round((questions - 0.5) * (CFG.hpBase + CFG.hpSlope * (acc == null ? 0.5 : acc)) * (power || 1));
-    return { max: carryHp ? Math.max(max, carryHp) : max, hp: carryHp ? clamp(carryHp, Math.round(max * CFG.carryMin), max) : max, q: 0, last: null, t: {}, spoke: [], newFace: false,
+    const b = { max: carryHp ? Math.max(max, carryHp) : max, hp: carryHp ? clamp(carryHp, Math.round(max * CFG.carryMin), max) : max, q: 0, last: null, t: {}, spoke: [], newFace: false,
       intent: null, fogLeft: 0, shell: false, inks: 1, over: false };
+    if (o && o.ratio) b.hp = Math.round(b.max * clamp(o.ratio, CFG.carryMin, 1));
+    if (o && MODES[o.mode]) Object.assign(b, { mode: o.mode, pages: MODES[o.mode].pages, par: o.par || CFG.gestPrior[0], wind: CFG.windup, guard: 0, asked: 0, cand: 0, block: 0, stance: null, vote: true, breaker: null, broken: false, saved: false, edge: false, lost: false });
+    return b;
   };
+
+  /* ---------- 書頁：全班一起守 ---------- */
+  /* 這班平常每題有多少比例的隊答對。rec＝[比例總和, 題數]，舊的紀錄慢慢淡掉。 */
+  const parOf = rec => { const [p, n] = CFG.gestPrior, r = rec || [0, 0]; return clamp((r[0] + p * n) / (r[1] + n), ...CFG.gestRange); };
+  function noteGest(rec, share) { rec[0] += share; rec[1]++; if (rec[1] > 60) { rec[0] /= 2; rec[1] /= 2; } }
+  /* 一題問完：ok 隊答對，共 total 隊。回傳比例。 */
+  function guard(b, ok, total) { const x = total ? clamp(ok / total, 0, 1) : 0; if (b.mode) { b.guard += x; b.asked++; } return x; }
+  /* 護頁量。未滿三題時慢慢累積，連闖多問的題算平均。門檻必須低於 1 ÷ gestRange 上限，全班都答對才一定擋得住 */
+  const guardOf = b => b.guard / (Math.max(CFG.windup, b.asked || 0) * b.par) * (b.stance === 'def' ? CFG.guardDef : 1);
+  /* 表決。breaker：破招時由哪一隊上場 */
+  function setStance(b, s, breaker) { b.vote = false; b.stance = s || null; b.breaker = s === 'break' ? breaker : null; }
+  /* 破招的隊出手了。答對就取消這次大招。 */
+  function tryBreak(b, T, right) { if (!b.mode || b.breaker !== T.id) return null; b.breaker = null; b.broken = !!right; return b.broken; }
+  /* 照現在的護頁，這次大招會少幾頁（還沒扣掉護盾） */
+  const threat = b => { const M = MODES[b.mode], g = guardOf(b) + 1e-9; return b.broken || g >= M.full ? 0 : (g >= M.half ? 1 : 2) + (b.stance === 'atk' ? 1 : 0); };
+  /* 大招落下。書頁歸零時：還沒用過最後一頁就進入 edge，否則失敗。 */
+  function devour(b) {
+    const need = threat(b), stop = Math.min(need, b.block), loss = Math.min(b.pages, need - stop), ev = { t: 'page', loss, stop, broken: b.broken };
+    b.block -= stop; b.pages -= loss;
+    if (b.pages <= 0) { if (b.saved) b.lost = true; else b.edge = true; }
+    Object.assign(b, { wind: CFG.windup, guard: 0, asked: 0, cand: 0, stance: null, vote: true, breaker: null, broken: false });
+    return ev;
+  }
+  /* 最後一頁：全班齊答，一半以上的隊答對就救回 1 頁。每場一次。 */
+  function stand(b, ok, total) { b.edge = false; b.saved = true; if (total && ok * 2 >= total) b.pages = 1; else b.lost = true; return !b.lost; }
+  /* 付 1 頁再打三題。只剩最後一頁就不能付。 */
+  const canPay = b => !b.mode || b.pages > 1;
+  /* 失敗後錯題再戰，答對一題保住 n 分之一打出的傷害。 */
+  const clawBack = (b, dealt, n) => { const o = b.hp; b.hp = Math.max(b.max - dealt, b.hp - Math.ceil(dealt / n)); return o - b.hp; };
 
   const usable = (seat, type) => seat.deck.filter(c => c.state === 'ok' && (!type || CARDS[c.id].type === type));
   /* 上場的手牌：隊友各出一張，最多五張。剛抽到的好牌（fav）一定先上場，用過才恢復隨機。 */
@@ -158,6 +199,7 @@
     add(card ? CARDS[card.id].name : '徒手', m); if (st(b, T).acts) add('再次上場', Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts)));
     add('蓄力', 1 + st(b, T).charge); add(right ? '連闖' : '沒全對', right ? CFG.chainMult[chain] : (card && card.id === 'steady' ? 0.6 : CFG.missRate));
     if (why && assists) why.push(`助攻 +${Math.round(CFG.base * CFG.assist * assists)}`); if (b.shell && !(card && card.id === 'pierce')) add('硬殼', 0.6);
+    const S = b.stance && CFG.stance[b.stance]; if (S) { m *= S; add({ def: '守勢', atk: '攻勢', break: '破招' }[b.stance], S); }
     m *= Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts));
     m *= 1 + chargeOf(b, T);
     if (right) m *= 1 + CFG.growth * (1 - teamAccuracy(T));
@@ -206,7 +248,7 @@
   function resolve(b, T, who, play, chain, right, day, bet, assists) {
     const card = play && play.card;
     const why = [], out = { dmg: hit(b, damage(b, T, card, chain, right, assists, why), !right), why, levelUp: false, tickets: 0, sealed: false };
-    touch(b, T, who); played(play);
+    touch(b, T, who); played(play); out.broke = tryBreak(b, T, right);
     out.tickets = credit(b, T, right);
     if (right) { b.shell = false; out.levelUp = train(card, day); }
     if (bet && card) { if (right) { play.seat.tickets++; out.tickets++; out.won = true; } else { card.state = 'sealed'; out.sealed = true; } }
@@ -215,11 +257,13 @@
   }
 
   /* 每隊每堂一次的免費跳過，不靠抽牌運氣。 */
-  function freeSkip(b, T) { if (st(b, T).skipped) return false; st(b, T).skipped = true; b.last = null; return true; }
+  function freeSkip(b, T) { if (st(b, T).skipped) return false; st(b, T).skipped = true; b.last = null; quiet(b, T); return true; }
+  /* 跳過的題沒有人比手勢，補半份護頁，免得跳過等於少頁 */
+  const quiet = (b, T) => { if (!b.mode) return; b.guard += b.par / 2; b.asked++; if (T && b.breaker === T.id) b.breaker = null; };
   /* 護盾牌：跳過，題目記在出牌的人身上。 */
   function skip(b, play, q) {
     played(play); play.card.state = 'owed'; play.seat.debts.push({ card: play.card.uid, q });
-    if (play.card.id === 'cheer') chargeAll(b);
+    if (b.mode) { b.block++; quiet(b); b.breaker = null; } if (play.card.id === 'cheer') chargeAll(b);
     b.last = null;
   }
   const chargeAll = b => { for (const k in b.t) b.t[k].charge = clamp(b.t[k].charge + CFG.chargeStep * 2, 0, CFG.chargeMax); };
@@ -232,28 +276,29 @@
 
   /* 替身：另一隊代答一題，兩隊都算上過場；疲勞只算原本那隊，代答隊之後仍可自己上場。 */
   function proxyHit(b, T, H, who, play, right, assists) {
-    const why = ['替身 ×1.5'], dmg = hit(b, damage(b, T, null, 1, right, assists, why) * 1.5, !right); played(play);
+    const why = ['替身 ×1.5'], dmg = hit(b, damage(b, T, null, 1, right, assists, why) * 1.5, !right), broke = tryBreak(b, T, right); played(play);
     st(b, H).helps++; if (!b.spoke.includes(H.id)) b.spoke.push(H.id); play.card.state = 'used'; touch(b, T, who);
     const tickets = credit(b, T, right) + credit(b, H, right);
     if (right) b.shell = false;
     b.last = right;
-    return { dmg, tickets, why };
+    return { dmg, tickets, why, broke };
   }
   const canHelp = (b, H, T) => H.id !== T.id && st(b, H).helps < CFG.helpLimit;
 
   /* 全班齊答：依比對的隊數算傷害。 */
   const volley = (b, right, total) => {
-    const n = hit(b, CFG.base * 2 * (total ? clamp(right / total, 0, 1) : 0) * (b.shell ? 0.6 : 1));
+    const n = hit(b, CFG.base * 2 * (total ? clamp(right / total, 0, 1) : 0) * (b.shell ? 0.6 : 1) * (b.stance ? CFG.stance[b.stance] : 1));
     if (right > 0) b.shell = false;
     return n;
   };
 
   /* 一次出手結束（用掉 n 題）：回合意圖。回傳要播報的事件。teams：有幾隊；全部上過場後就不再趁靜。 */
   function endTurn(b, r, n, teams) {
-    const ev = [], all = b.spoke.length >= teams, before = Math.floor(b.q / CFG.intentEvery);
+    const ev = [], all = b.spoke.length >= teams, before = Math.floor(b.q / CFG.intentEvery); if (b.mode) b.wind -= n;
     b.q += n;
     b.fogLeft = Math.max(0, b.fogLeft - n);
-    if (b.over || Math.floor(b.q / CFG.intentEvery) === before) return ev;
+    if (b.over || (b.mode ? b.wind > 0 : Math.floor(b.q / CFG.intentEvery) === before)) return ev;
+    if (b.mode) { ev.push(devour(b)); if (b.lost) return ev; }
     if (b.intent === 'drain' && !b.newFace && !all) ev.push({ t: 'drain', n: heal(b, b.max * 0.06) });
     b.newFace = false;
     const keys = Object.keys(INTENTS).filter(k => k !== b.intent && !(k === 'fog' && b.noFog) && !(k === 'drain' && all)); // 關掉倒數時沒有迷霧
@@ -327,7 +372,7 @@
     return 0;
   }
 
-  return { CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
+  return { MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
     drawHand, clueChance, callTeam, chargeOf, accuracy, classAccuracy, classPower, ease, damage, assist, resolve, freeSkip, skip, payDebt,
     proxyHit, canHelp, volley, endTurn, gacha, sacrifice, missionCards, applyMission, hit, heal, lampSteps, claimHome };
 });

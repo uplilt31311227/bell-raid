@@ -63,6 +63,12 @@ h1,h2,h3{font-family:var(--serif);font-weight:900;line-height:1.2;text-wrap:bala
 .pip{aspect-ratio:1;display:grid;place-items:center;font:700 .82em/1 var(--sans);color:var(--dim);border-radius:50%;background:#ffffff12;transition:background .3s,color .3s}
 .pip.did{background:var(--chalk);color:#1a1c1c}
 .pip.away{opacity:.25;text-decoration:line-through}
+/* 書頁列 */
+.ward{margin:auto auto 1.2vh;display:flex;align-items:center;gap:.4em 1em;padding:.45em 1.2em;z-index:2;font-size:1.15em;font-weight:700;--bb:#1b342cee;flex-wrap:wrap;justify-content:center}.ward[hidden]{display:none}.ward:not([hidden])+.bottom{margin-top:0}
+.ward.risk{--bc:var(--coral)}.ward.risk #p-pg{color:var(--coral)}
+.pgs{display:flex;gap:.3em}.pgs i{width:1.15em;height:1.5em;border-radius:.1em .4em .1em .1em;background:repeating-linear-gradient(var(--chalk) 0 .24em,#8d8b84 .24em .3em);transition:opacity .6s,transform .6s}.pgs i.gone{opacity:.18;transform:translateY(.25em) rotate(9deg)}
+.gbar{position:relative;width:11em;height:.7em;border-radius:1em;background:#ffffff1c;overflow:hidden}.gbar i{position:absolute;inset:0;background:var(--blue);transform:scaleX(0);transform-origin:left;transition:transform .5s cubic-bezier(.2,.9,.3,1)}.gbar u{position:absolute;top:0;bottom:0;width:.16em;background:var(--ink)}
+.w-t:empty{display:none}
 .label{color:var(--dim);font-size:.95em}
 .info{text-align:right}.info .num{font-size:2.3em;line-height:1.1}
 .bottom{margin-top:auto;padding:0 1.6vw 2vh;display:flex;justify-content:center;gap:1.1vw;align-items:end;z-index:2}
