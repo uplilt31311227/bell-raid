@@ -84,10 +84,18 @@
   /* 依座號順序平均分成 n 隊。只回傳有人出席的隊。 */
   const teamOf = (no, size, n) => Math.floor((no - 1) * n / size) + 1;
   /* 老師排過的（seat.team）優先，其餘照座號 */
-  const teamFor = (s, size, n) => s.team >= 1 && s.team <= n ? s.team : teamOf(s.no, size, n);
+  const teamFor = (s, even, n) => s.team >= 1 && s.team <= n ? s.team : even.get(s.no);
+  /* 名單上沒有的空號（seat.out）不佔名額，不然座號不連續的班會有空隊 */
+  const evenTeams = (seats, n) => { const real = seats.filter(s => !s.out); return new Map(real.map((s, i) => [s.no, teamOf(i + 1, real.length, n)])); };
+  /* 空號有人來了：其他人留在原隊，新來的到人最少的隊 */
+  function joinSeat(seats, s, n) {
+    const even = evenTeams(seats, n), size = Array(n).fill(0);
+    seats.forEach(x => { if (x.out) return; x.team = teamFor(x, even, n); size[x.team - 1]++; });
+    s.team = size.indexOf(Math.min(...size)) + 1; delete s.out;
+  }
   function teamsOf(seats, n) {
-    const out = [];
-    seats.forEach(s => { if (s.absent) return; const id = teamFor(s, seats.length, n); (out[id] || (out[id] = { id, members: [] })).members.push(s); });
+    const out = [], even = evenTeams(seats, n);
+    seats.forEach(s => { if (s.absent || s.out) return; const id = teamFor(s, even, n); (out[id] || (out[id] = { id, members: [] })).members.push(s); });
     return out.filter(Boolean);
   }
   /* 每隊每堂的數字存在場次裡 */
@@ -319,7 +327,7 @@
     return 0;
   }
 
-  return { CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, teamsOf, st, speaker,
+  return { CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
     drawHand, clueChance, callTeam, chargeOf, accuracy, classAccuracy, classPower, ease, damage, assist, resolve, freeSkip, skip, payDebt,
     proxyHit, canHelp, volley, endTurn, gacha, sacrifice, missionCards, applyMission, hit, heal, lampSteps, claimHome };
 });

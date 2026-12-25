@@ -55,16 +55,16 @@
     if (d.n) return enter(+d.n);
     if (d.c) return tapCard(+d.c);
     if (d.r) { const r = T.RELICS[d.r]; return toast(r[1] + '：' + r[2]); }
-    const f = { quick, tower, code, join, opt, wrong, swap, notes, end: endTurn, deck: showDeck, home: title, quit }[d.a]; if (f) { S.sfx('tap'); f(); }
+    const f = { quick, tower, code, join: () => join(), opt, wrong, swap, notes, end: endTurn, deck: showDeck, home: title, quit }[d.a]; if (f) { S.sfx('tap'); f(); }
   };
   addEventListener('keydown', e => {
     if (!B || busy || e.repeat || $('#modal').classList.contains('show')) return;
     if (e.key >= '1' && e.key <= '8') tapCard(e.key - 1); else if (e.key === 'Enter' || e.key === 'e') { e.preventDefault(); endTurn(); }
   });
 
-  async function join() {
+  async function join(given) {
     let m = null;
-    const v = await ask(`<div class="panel" style="--w:34em"><h2>任務碼</h2><p class="lead">照著老師公布的碼輸入，大小寫都可以。</p><div class="form"><label class="field">任務碼<input id="mc" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH" maxlength="12"></label><label class="field">你的座號<input id="ms" type="number" inputmode="numeric" min="1" max="60" value="${H.seat || ''}"></label><p class="label">只要座號，不要輸入姓名。</p></div><div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="ok">開始任務</button></div></div>`, {
+    const v = await ask(`<div class="panel" style="--w:34em"><h2>任務碼</h2><p class="lead">照著老師公布的碼輸入，大小寫都可以。</p><div class="form"><label class="field">任務碼<input id="mc" autocomplete="off" autocapitalize="characters" placeholder="ABCD-EFGH" maxlength="12" value="${esc(given || '')}"></label><label class="field">你的座號<input id="ms" type="number" inputmode="numeric" min="1" max="60" value="${H.seat || ''}"></label><p class="label">只要座號，不要輸入姓名。</p></div><div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="ok">開始任務</button></div></div>`, {
       esc: true, ready: (x, done) => { const p = onkeydown; onkeydown = e => { p(e); if (e.key === 'Enter') { e.preventDefault(); x.querySelector('[data-v=ok]').click(); } }; },
       on: v => { if (!v) return; const s = +$('#ms').value; m = LK.readMission($('#mc').value); if (!m || !L[m.lesson]) { toast('這個碼讀不出來，再核對一次'); return false; } if (!(s >= 1 && s <= 60 && s % 1 === 0)) { toast('請填座號，1 到 60'); return false; } H.seat = s; H.mission = m; H.l = m.lesson; }
     });
@@ -256,5 +256,12 @@
     await ask(`<div class="panel" style="--w:42em"><h2>這一趟到這裡</h2>${summary()}<p class="lead">下次出發，生命多 ${Math.min(T.CFG.comebackMax, H.lost[k]) * T.CFG.comeback} 點，直到通過為止。</p><div class="row center"><button class="btn box main" data-v="1">回首頁</button></div></div>`); busy = false; title();
   }
   S.setVol('music', H.music); S.setVol('sfx', H.sfx); title();
+  /* 從作業連結（?m=任務碼）進來：碼已填好，只要填座號。同一個任務不再問。 */
+  const given = new URLSearchParams(location.search).get('m');
+  if (given) {
+    const m = LK.readMission(given); if (!m || !L[m.lesson]) toast('連結裡的任務碼讀不出來，請輸入老師公布的碼');
+    else if (!H.seat || !H.mission || LK.mission(H.mission) !== LK.mission(m)) join(LK.mission(m));
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* 直接開檔案時不能改網址 */ }
+  }
   addEventListener('pointerdown', () => { S.init(); S.setVol('music', H.music); S.setVol('sfx', H.sfx); }, { once: true });
 })();

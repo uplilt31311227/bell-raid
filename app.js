@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   const R = window.Rules, L = window.LESSONS, RAW = window.ART || {}, STORY = window.STORY || {}, S = window.Sound;
+  const GC = window.Classroom;
   const { $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, calm, sure, cardHTML, digits, center, blow } = window.UI;
   const scene = (lines, o) => UI.scene(lines, { ...o, readers: K() ? teams() : [] }); // 每一句由一隊唸
 
@@ -21,13 +22,21 @@
     save.cur = name;
   }
   function resize(k, n) { while (k.seats.length < n) k.seats.push(R.newSeat(k.seats.length + 1)); k.size = n; }
-  /* 換日只清缺席。開啟、回標題、進座位設定時都檢查，才不會蓋掉老師當天剛設好的出缺席。 */
+  /* 新增或更新班級。人數或隊數改了，打到一半的隊伍數字要重算。 */
+  function setClass(n, z, q, g) {
+    const c = Object.prototype.hasOwnProperty.call(save.classes, n) && save.classes[n]; if (!c) return makeClass(n, z, q, g);
+    if (c.teams !== g || c.size !== z) for (const id in c.battles) Object.assign(c.battles[id].b, { t: {}, spoke: [] });
+    resize(c, z); c.questions = q;
+    if (c.teams !== g && c.seats.some(s => s.team)) { c.seats.forEach(s => { delete s.team; }); toast('隊數改了，已重新照座號平均分'); }
+    c.teams = g; save.cur = n;
+  }
+  /* 換日只清缺席（seat.out 是名單上沒有的空號，一直不上場）。開啟、回標題、進座位設定時都檢查，才不會蓋掉老師當天剛設好的出缺席。 */
   function newDay() {
     const k = K(); if (!k || k.day === today()) return;
     const here = present().map(s => s.no); let n = 0;
     // 前幾天沒按收兵的場次，在這裡補發，不必重開那一課
     for (const id in k.battles) { const s = k.battles[id]; if (!s.ended && s.day !== today()) { if (s.used) { payout(id, s.day, here); settle(id, s, false); n++; } s.ended = true; } }
-    k.seats.forEach(s => { s.absent = false; }); k.day = today();
+    k.seats.forEach(s => { s.absent = !!s.out; }); k.day = today();
     if (n) toast('上次沒有按收兵，抽卡券已補發'); store();
   }
   /* 收兵或打贏的抽卡券：每人每課每天一次。 */
@@ -59,7 +68,7 @@
     newDay(); B = null; S.music('title'); pt.setAmbient('dust'); $('#stage').classList.add('off'); $('#bg').style.cssText = cut(ART.bg10) + ';opacity:.35';
     const k = K();
     $('#screen').innerHTML = `<main class="title"><div class="row" style="justify-content:space-between;align-items:end"><div><h1>鐘響討伐</h1><p class="sub">全班一起，把遺忘的字打回來。</p></div>
-      <div class="row"><button class="btn box" data-a="class">${k ? '班級 ' + esc(save.cur) + '（' + k.size + ' 人）' : '建立班級'}</button>${k && (k.pend || present().some(s => s.tickets)) ? '<button class="btn box main" data-a="open">全班開卡</button>' : ''}<button class="btn box" data-a="deck" ${k ? '' : 'disabled'}>牌組與抽卡</button><button class="btn box" data-a="story" ${k && k.story ? '' : 'disabled'}>故事</button><button class="btn box" data-a="home" ${k ? '' : 'disabled'}>回家任務</button><button class="btn box" data-a="group" ${k ? '' : 'disabled'}>分組</button><button class="btn box" data-a="seat" ${k ? '' : 'disabled'}>座位設定</button><button class="btn box" data-a="opt">設定</button></div></div>
+      <div class="row"><button class="btn box" data-a="class">${k ? '班級 ' + esc(save.cur) + '（' + seats().filter(s => !s.out).length + ' 人）' : '建立班級'}</button>${k && (k.pend || present().some(s => s.tickets)) ? '<button class="btn box main" data-a="open">全班開卡</button>' : ''}<button class="btn box" data-a="deck" ${k ? '' : 'disabled'}>牌組與抽卡</button><button class="btn box" data-a="story" ${k && k.story ? '' : 'disabled'}>故事</button><button class="btn box" data-a="home" ${k ? '' : 'disabled'}>回家任務</button><button class="btn box" data-a="group" ${k ? '' : 'disabled'}>分組</button><button class="btn box" data-a="seat" ${k ? '' : 'disabled'}>座位設定</button><button class="btn box" data-a="opt">設定</button></div></div>
       <div class="lessons">${L.map((l, i) => { const bt = k && k.battles[l.id], c = k && k.cleared[l.id]; return `<button class="lesson box" data-a="go" data-i="${i}"><div class="pic" style="${cut(c && ART['s_' + l.key] || ART['b' + l.key])}"></div><h2>${l.boss}</h2><p>${l.epithet}</p><p>${l.key}〈${l.title}〉</p><p>${c ? `<span class="tag">已討伐 ${c} 次${STORY[l.key] ? '・' + STORY[l.key].word : ''}</span>` : bt ? `<span class="tag">${bt.ended || bt.day !== today() ? '帶傷逃走，下一堂接著打' : `打到一半，剩 ${bt.b.hp} 血`}</span>` : '尚未討伐'}</p>${bt ? `<div class="hp"><i style="width:${100 * bt.b.hp / bt.b.max}%"></i></div>` : ''}</button>`; }).join('')}</div>
       <p class="label">選一課開始。只記座號，不記姓名；資料存在這台電腦。</p></main>`;
   }
@@ -71,18 +80,77 @@
       <div class="cols"><label class="field">班級代號<input id="cn" maxlength="8" value="${esc(save.cur || '甲')}"></label><label class="field">人數<input id="cs" type="number" min="2" max="60" value="${k ? k.size : 28}"></label></div>
       <div class="cols"><label class="field">分幾隊（分好後可用「分組」拖曳調整）<input id="ct" type="number" min="2" max="9" value="${k ? k.teams : 6}"></label><label class="field">一場打幾題（約 1 題 1 分多鐘）<input id="cq" type="number" min="4" max="40" value="${k ? k.questions : 12}"></label></div>
       <p class="label">代號相同會更新該班設定；輸入新代號會建立新班級。</p></div>
-      <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">儲存</button></div></div>`,
-      { esc: true, on: (v, b) => { if (v !== 'save') return; const n = $('#cn').value.trim(), z = +$('#cs').value, q = +$('#cq').value, g = +$('#ct').value; if (!n || !(z >= 2 && z <= 60) || !(q >= 4 && q <= 40) || !(g >= 2 && g <= 9 && g <= z)) { toast('請填代號；人數 2–60，隊數 2–9（不能比人數多），題數 4–40'); return false; } const c = Object.prototype.hasOwnProperty.call(save.classes, n) && save.classes[n]; if (c) { resize(c, z); c.questions = q; if (c.teams !== g || c.size !== z) for (const id in c.battles) Object.assign(c.battles[id].b, { t: {}, spoke: [] }); if (c.teams !== g && c.seats.some(s => s.team)) { c.seats.forEach(s => { delete s.team; }); toast('隊數改了，已重新照座號平均分'); } c.teams = g; save.cur = n; } else makeClass(n, z, q, g); } });
+      <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="gc">從 Google Classroom 匯入</button><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">儲存</button></div></div>`,
+      { esc: true, on: (v, b) => { if (v !== 'save') return; const n = $('#cn').value.trim(), z = +$('#cs').value, q = +$('#cq').value, g = +$('#ct').value; if (!n || !(z >= 2 && z <= 60) || !(q >= 4 && q <= 40) || !(g >= 2 && g <= 9 && g <= z)) { toast('請填代號；人數 2–60，隊數 2–9（不能比人數多），題數 4–40'); return false; } setClass(n, z, q, g); } });
+    if (v === 'gc') { const ok = await classroomImport(); if (!must) title(); return ok; }
     if (v.startsWith('use:')) save.cur = v.slice(4);
     if (v) store();
     if (!must) title();
     return !!v;
   }
 
+  /* 從 Google Classroom 匯入學生與分組。姓名只在這兩個視窗裡出現，存檔只留座號與隊伍。 */
+  async function classroomImport() {
+    if (!/^https?:$/.test(location.protocol)) { await ask(`<div class="panel" style="--w:40em"><h2>要用網頁版</h2><p class="lead">Google 不允許直接開啟的檔案登入。請把遊戲放在網址上，再從那裡匯入。匯入後可以用「設定」匯出備份，帶回這台電腦。</p><div class="row center"><button class="btn box main" data-v="">知道了</button></div></div>`, { esc: true }); return false; }
+    if (!await sure('從 Google Classroom 匯入', '接下來會看到學生姓名，用來核對座號。請先把投影切黑或凍結畫面。姓名不會存檔。', '繼續')) return false;
+    let data = null, live = true, wait1 = false;
+    const v = await ask(`<div class="panel" style="--w:46em"><h2>選一門課</h2><div class="form">
+      ${GC.CLIENT_ID ? '' : `<label class="field">OAuth 用戶端 ID（第一次要設定，做法見 README）<input id="gid" autocomplete="off" spellcheck="false" value="${esc(save.gcid || '')}" placeholder="….apps.googleusercontent.com"></label><p class="label">建立用戶端 ID 時，已授權的 JavaScript 來源填 <span class="url">${esc(location.origin)}</span></p>`}
+      <div id="gl" class="form"></div><p id="gm" class="lead" role="status">正在準備登入…</p></div>
+      <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="login" id="gb" disabled>用 Google 登入</button></div></div>`, {
+      esc: true,
+      ready: (m, done) => {
+        const say = t => { if (live) $('#gm').textContent = t; }, lock = on => { wait1 = on; if (live) m.querySelectorAll('#gb,#gl button').forEach(b => { b.disabled = on; }); };
+        let token = ''; GC.load().then(() => { say('會讀取課程、學生姓名與分組，不會更動 Classroom。'); lock(false); }, e => say(e.message));
+        m.login = async () => {
+          const id = GC.CLIENT_ID || $('#gid').value.trim(); if (!GC.goodId(id)) return toast('用戶端 ID 的結尾是 .apps.googleusercontent.com');
+          const go = GC.login(id); lock(true); say('請在登入視窗選學校帳號。');
+          try { token = await go; if (!GC.CLIENT_ID) { save.gcid = id; store(); } say('正在讀取課程…'); const list = await GC.courses(token); if (!live) return; $('#gl').innerHTML = list.map(c => `<button class="btn box" data-v="c${esc(c.id)}">${esc(c.name)}</button>`).join(''); say(list.length ? '選一門課。' : '這個帳號沒有任教中的課程。'); $('#gb').textContent = '換帳號'; } catch (e) { say(e.message); } lock(false);
+        };
+        m.course = async id => { lock(true); say('正在讀取學生與分組…'); try { const d = await GC.roster(token, id); if (!live) return; if (d.students.length >= 2 && d.students.length <= 60) { data = d; return done('ok'); } say(d.students.length < 2 ? '這門課的學生不到兩人。' : '這門課超過 60 人，放不下。'); } catch (e) { say(e.message); } lock(false); };
+      },
+      on: v => { if (!v) return; if (!wait1) v === 'login' ? $('#modal').login() : $('#modal').course(v.slice(1)); return false; }
+    });
+    live = false; return v && data ? classroomPreview(data) : false;
+  }
+
+  async function classroomPreview(d) {
+    const rows = GC.seatRows(d.students), on = new Set(d.groups.length >= 2 && d.groups.length <= GC.MAX_TEAM ? d.groups.map(g => g.id) : []), use = () => d.groups.filter(g => on.has(g.id));
+    const v = await ask(`<div class="panel" style="--w:60em"><h2>核對座號與分組</h2><p class="lead">${rows.length} 位學生。${rows.some(r => r.guess) ? '黃框的座號是系統補的，請確認。' : '座號取自帳號名稱。'}</p><div class="form">
+      ${d.groups.length ? `<div class="row">${d.groups.map(g => `<button class="btn box small" data-v="g${esc(g.id)}">${esc(g.title)}（${g.members.length}）</button>`).join('')}</div>` : ''}<p class="label" id="gs"></p>
+      <div class="gc-list scroll">${rows.map((r, i) => `<label class="${r.guess ? 'guess' : ''}"><input type="number" min="1" max="60" data-i="${i}" value="${r.no || ''}" aria-label="${esc(r.name)}的座號"><span>${esc(r.name)}</span><em></em></label>`).join('')}</div>
+      <label class="field">匯入到哪一班（代號）<input id="gn" maxlength="8" value="${esc(save.cur || '甲')}"></label><p class="label">代號相同會更新該班的座號與分組，牌組留在原本的座號；輸入新代號會建立新班級。</p></div>
+      <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">匯入</button></div></div>`, {
+      esc: true,
+      ready: m => {
+        m.draw = () => {
+          const a = GC.assign(rows, use()); m.querySelectorAll('[data-v^=g]').forEach(b => { const i = use().findIndex(g => 'g' + g.id === b.dataset.v); b.classList.toggle('on', i >= 0); b.setAttribute('aria-pressed', i >= 0); });
+          m.querySelectorAll('.gc-list em').forEach((e, i) => { const t = a.team[rows[i].id]; e.textContent = t ? `第 ${t} 隊` : ''; });
+          $('#gs').textContent = d.warn ? d.warn + '。可以先匯入學生，再手動分組。' : !d.groups.length ? '這門課沒有分組，匯入後可用「分組」拖曳調整。' : on.size ? `用這 ${on.size} 組，依序是第 1 到第 ${on.size} 隊。${a.loose ? `有 ${a.loose} 人沒有組，已補到人少的隊。` : ''}${a.twice ? `有 ${a.twice} 人在兩組以上，算在第一組。` : ''}` : '點選要用的組，2 到 9 組。都不選就只匯入學生。';
+        };
+        m.querySelector('.gc-list').oninput = e => { const r = rows[e.target.dataset.i]; r.no = e.target.value === '' ? null : +e.target.value; r.guess = false; e.target.closest('label').classList.remove('guess'); };
+        m.draw();
+      },
+      on: v => {
+        if (!v) return; if (v !== 'save') { const id = v.slice(1); on.has(id) ? on.delete(id) : on.add(id); $('#modal').draw(); return false; }
+        const n = $('#gn').value.trim(), bad = !n ? '請填班級代號' : GC.problem(rows) || (on.size === 1 || on.size > GC.MAX_TEAM ? '要選 2 到 9 組，或都不選' : '') || GC.empty(rows, use()); if (bad) { toast(bad); return false; }
+        applyRoster(n, rows, use());
+      }
+    });
+    return !!v;
+  }
+  function applyRoster(name, rows, groups) {
+    const size = Math.max(...rows.map(r => r.no)), old = Object.prototype.hasOwnProperty.call(save.classes, name) ? save.classes[name] : null, n = groups.length || Math.min(old ? old.teams : autoTeams(rows.length), rows.length);
+    setClass(name, size, old ? old.questions : 12, n); const k = K(), team = GC.assign(rows, groups).team, at = new Map(rows.map(r => [r.no, r]));
+    k.seats.forEach(s => { const r = at.get(s.no), was = s.out; if (r) { delete s.out; if (was) s.absent = false; } else if (s.no <= size) s.out = s.absent = true; if (!groups.length) return; if (r) s.team = team[r.id]; else delete s.team; });
+    if (groups.length) for (const id in k.battles) Object.assign(k.battles[id].b, { t: {}, spoke: [] });
+    undo = null; held = {}; store(); toast(`匯入 ${rows.length} 人${groups.length ? `，分成 ${groups.length} 隊` : ''}${size > rows.length ? `；${size - rows.length} 個空號不上場` : ''}`);
+  }
+
   /* 分組：拖座號到別隊；也可以先點座號，再點隊伍（或按隊號）。 */
   async function groups() {
-    const k = K(), all = seats(), chip = s => `<button class="chip ${s.absent ? 'dim' : ''}" data-no="${s.no}">${s.no}</button>`;
-    const v = await ask(`<div class="panel" style="--w:84em"><h2>分組</h2><p class="lead">把座號拖到別隊。也可以先點座號，再點隊伍。</p><div class="groups">${Array.from({ length: k.teams }, (_, i) => `<div class="group box" data-t="${i + 1}"><h3>第 ${i + 1} 隊<small></small></h3><div class="chips">${all.filter(s => R.teamFor(s, all.length, k.teams) === i + 1).map(chip).join('')}</div></div>`).join('')}</div>
+    const k = K(), all = seats().filter(s => !s.out), even = R.evenTeams(all, k.teams), chip = s => `<button class="chip ${s.absent ? 'dim' : ''}" data-no="${s.no}">${s.no}</button>`;
+    const v = await ask(`<div class="panel" style="--w:84em"><h2>分組</h2><p class="lead">把座號拖到別隊。也可以先點座號，再點隊伍。</p><div class="groups">${Array.from({ length: k.teams }, (_, i) => `<div class="group box" data-t="${i + 1}"><h3>第 ${i + 1} 隊<small></small></h3><div class="chips">${all.filter(s => R.teamFor(s, even, k.teams) === i + 1).map(chip).join('')}</div></div>`).join('')}</div>
       <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="even">照座號平均分</button><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">儲存</button></div></div>`, {
       esc: true,
       ready: m => {
@@ -102,14 +170,14 @@
         g.onpointerup = g.onpointercancel = end;
         g.onclick = e => { if (dragged) { dragged = false; return; } const c = e.target.closest('.chip'), t = e.target.closest('.group'); if (c) return pick(c); if (sel && t) move(sel, t); };
         const esc0 = onkeydown; onkeydown = e => { if (d) return; esc0(e); const t = sel && g.querySelector(`[data-t="${e.key}"]`); if (t) move(sel, t); };
-        m.even = () => { if (sel) pick(sel); glide(chips(), () => chips().forEach(c => put(c, g.querySelector(`[data-t="${R.teamOf(+c.dataset.no, all.length, k.teams)}"]`)))); count(); };
+        m.even = () => { if (sel) pick(sel); glide(chips(), () => chips().forEach(c => put(c, g.querySelector(`[data-t="${even.get(+c.dataset.no)}"]`)))); count(); };
         count();
       },
       on: v => {
         if (v === 'even') { $('#modal').even(); return false; }
         if (v !== 'save') return;
         const at = {}; document.querySelectorAll('#modal .chip').forEach(c => { at[c.dataset.no] = +c.closest('.group').dataset.t; });
-        const auto = all.every(s => at[s.no] === R.teamOf(s.no, all.length, k.teams)); all.forEach(s => { if (auto) delete s.team; else s.team = at[s.no]; });
+        const auto = all.every(s => at[s.no] === even.get(s.no)); all.forEach(s => { if (auto) delete s.team; else s.team = at[s.no]; });
         undo = null; held = {}; store(); toast('分組已儲存');
       }
     });
@@ -515,11 +583,13 @@
   async function homework() {
     const k = K(), LK = window.Link; if (!k.salt) { k.salt = 1 + Math.floor(rnd() * 255); store(); }
     const last = Object.keys(k.battles).map(id => L.findIndex(l => l.id === id)).filter(i => i >= 0).pop(); if (k.homeL == null) k.homeL = last || 0;
-    const l = L[k.homeL], code = LK.mission({ lesson: k.homeL, salt: k.salt, miss: (k.missed[l.id] || []).slice(-3), won: !!k.cleared[l.id] }), url = /^http/.test(location.protocol) ? new URL('home.html', location.href).href : '';
+    const l = L[k.homeL], code = LK.mission({ lesson: k.homeL, salt: k.salt, miss: (k.missed[l.id] || []).slice(-3), won: !!k.cleared[l.id] }), url = /^http/.test(location.protocol) ? GC.homeURL(location.href, code) : '';
     const v = await ask(`<div class="panel" style="--w:72em"><h2>回家任務</h2><div class="row center" style="margin:.4em 0">${L.map((x, i) => `<button class="btn box small ${i === k.homeL ? 'on' : ''}" data-v="l${i}">${x.key}〈${x.title}〉</button>`).join('')}</div>
-      <div class="cols"><div class="hw"><p class="label">任務碼</p><div class="code">${code}</div><p>學生打開「回家練習」，輸入任務碼和座號。班上常錯的題會排在前面。</p>${url ? `<p class="label url">${esc(url)}</p>` : ''}</div>
+      <div class="cols"><div class="hw"><p class="label">任務碼</p><div class="code">${code}</div><p>學生打開「回家練習」，輸入任務碼和座號。班上常錯的題會排在前面。</p>${url ? `<p class="label url">${esc(url)}</p>` : ''}<button class="btn box" data-v="share">新增到 Google Classroom</button></div>
       <div class="hw"><p class="label">收回報碼。整段貼上也可以，會自動找出碼</p><div class="field"><textarea id="hw" rows="4" placeholder="ABCD-EFGH"></textarea></div><div class="row" style="margin-top:.7em"><button class="btn box main" data-v="in">收下</button><button class="btn box" data-v="paper">沒有碼，點座號登記</button></div><p style="margin-top:.7em">${(k.lamps || []).length ? `<b class="tag">現在有 ${k.lamps.length} 盞燈</b>，下次開戰時，每一隊蓄力 +${R.lampSteps(k.lamps.length, k.size) * R.CFG.chargeStep * 100}%。` : '還沒有燈。收到回報後，下次開戰時全班一起蓄力。'}</p></div></div>
-      <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">返回</button></div></div>`, { esc: true, on: v => { if (v === 'in') homework.text = $('#hw').value; } });
+      <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">返回</button></div></div>`, { esc: true, on: v => {
+      if (v === 'share') { if (!url) toast('要用網頁版才能派作業，學生打不開這台電腦裡的檔案'); else open(GC.shareURL({ url, title: `回家練習：〈${l.title}〉`, body: `打開連結，填自己的座號，答對十題。\n做完把 8 個字的回報碼貼在這份作業的「私人留言」。\n任務碼：${code}` }), '_blank', 'noopener'); return false; }
+      if (v === 'in') homework.text = $('#hw').value; } });
     if (!v) return title();
     if (v[0] === 'l') k.homeL = +v.slice(1);
     if (v === 'in') {
@@ -544,7 +614,7 @@
     newDay();
     if (!await sure('座位設定', '這裡會看到個別座位的調整。要避免學生看到，請先把投影切黑或凍結畫面。', '打開')) return B ? battleUI() : title();
     for (;;) {
-      const s = await pickSeat('調整哪一位？', '變淡的是今天缺席', () => true); if (!s) break;
+      const s = await pickSeat('調整哪一位？', '變淡的是今天缺席', () => true); if (!s) break; const blank = s.out; // 空號改成出席後又改回來，仍是空號
       for (;;) {
         const v = await ask(`<div class="panel" style="--w:58em"><h2>${s.no} 號</h2><p class="lead">跟全隊答過 ${s.asked} 次，全對 ${s.right} 次，代表發言 ${s.said || 0} 次。給出的東西不會在戰鬥畫面公布。</p><div class="form">
           <button class="pledge box" data-v="away"><span>今天出席</span><b>${s.absent ? '缺席' : '出席'}</b></button>
@@ -554,7 +624,7 @@
           <div class="pledge box"><span>牌：封印 ${s.deck.filter(c => c.state === 'sealed').length} 張、待補 ${s.debts.length} 題</span><span class="row"><button class="btn box small" data-v="free">全部解除</button><button class="btn box small" data-v="give">指定給牌</button></span></div></div>
           <div class="row center" style="margin-top:1.2em"><button class="btn box main" data-v="">完成</button></div></div>`, { esc: true });
         if (!v) break;
-        if (v === 'away') s.absent = !s.absent; if (v.startsWith('sup')) s.support = +v[3]; if (v === 't+') s.tickets++; if (v === 't-') s.tickets--; if (v === 'chg') s.gift = !s.gift;
+        if (v === 'away') { s.absent = !s.absent; if (blank) { if (s.absent) s.out = true; else R.joinSeat(seats(), s, K().teams); } } if (v.startsWith('sup')) s.support = +v[3]; if (v === 't+') s.tickets++; if (v === 't-') s.tickets--; if (v === 'chg') s.gift = !s.gift;
         if (v === 'free') { s.deck.forEach(c => { c.state = 'ok'; }); s.debts = []; toast('牌全部可以用了'); }
         if (v === 'give') { const id = await ask(`<div class="panel" style="--w:76em"><h2>給 ${s.no} 號哪張牌？</h2><div class="hand mini scroll">${Object.keys(R.CARDS).map(k => cardHTML({ id: k, lv: 1 }, { v: k })).join('')}</div><div class="row center"><button class="btn box" data-v="">取消</button></div></div>`, { esc: true }); if (id) { s.deck.push(R.newCard(id)); toast('已放進牌組'); } }
         store();
