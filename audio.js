@@ -85,7 +85,29 @@
     if (m !== 'off') { step = 0; nextT = ac.currentTime + 0.1; timer = setInterval(tick, 40); }
   }
 
+  /* 體感武器的提示音。六把音色不同，規則相同：ready「可以揮」往上揚，close「收招」往下落，最後一聲悶響 */
+  const run = (f, t, gap, fs) => fs.forEach((x, i) => f(x, t + i * gap, i));
+  const thud = (t, v) => { drum(t, v * 0.35, sfxBus, 170); noise(t, 0.09, v * 0.35, 'bandpass', 700, 300, 1.5); }; // 低音少一點，手機和電視喇叭才聽得到前面的音
+  const twang = (f, t) => play(pluckBuf(f), t, 0.4, sfxBus, { dur: 0.22 });
+  let cue = null; const LOUD = { sword: 1.6, axe: 1.9, ring: 1, hammer: 2, twin: 1.7, brush: 1.5 }; // 六把聽起來一樣大聲
+  const arm = (t, id, k) => { id = ARM[id] ? id : 'sword'; const g = ac.createGain(); g.gain.value = LOUD[id]; g.connect(sfxBus); cue = g; ARM[id][k](t); };
+  const ARM = {
+    sword: { ready: t => { noise(t, 0.34, 0.5, 'bandpass', 1500, 7500, 3); run((f, x) => tone('triangle', f, f * 1.02, x, 0.4, 0.39, cue), t, 0.08, [880, 1320, 1976]); },
+      close: t => { noise(t, 0.24, 0.5, 'bandpass', 6500, 900, 3); run((f, x) => tone('triangle', f, f * 0.97, x, 0.2, 0.34, cue), t, 0.08, [1568, 1046, 698]); thud(t + 0.22, 0.6); } },
+    axe: { ready: t => { drum(t, 0.7, sfxBus, 150); run((f, x) => tone('sawtooth', f, f * 1.06, x, 0.26, 0.3, cue), t, 0.1, [392, 587, 880]); },
+      close: t => { run((f, x) => tone('sawtooth', f, f * 0.9, x, 0.2, 0.3, cue), t, 0.09, [880, 587, 349]); noise(t + 0.2, 0.3, 0.4, 'lowpass', 1200, 120, 1); thud(t + 0.2, 1); } },
+    ring: { ready: t => run((f, x) => { tone('sine', f, f, x, 0.5, 0.39, cue); tone('sine', f * 2.76, f * 2.76, x, 0.2, 0.09, cue); }, t, 0.06, [784, 988, 1175, 1568]),
+      close: t => { run((f, x) => { tone('sine', f, f, x, 0.3, 0.39, cue); tone('sine', f * 2.76, f * 2.76, x, 0.12, 0.07, cue); }, t, 0.06, [1568, 1175, 880, 587]); thud(t + 0.24, 0.55); } },
+    hammer: { ready: t => { run((f, x) => { tone('square', f, f * 1.5, x, 0.09, 0.21, cue); noise(x, 0.04, 0.12, 'highpass', 2500, 6000, 1); }, t, 0.06, [330, 440, 587, 784]); tone('square', 1175, 1240, t + 0.24, 0.26, 0.18, cue); },
+      close: t => { noise(t, 0.09, 0.2, 'highpass', 2200, 5000, 1); run((f, x) => tone('square', f, f * 0.7, x, 0.1, 0.21, cue), t, 0.07, [880, 554, 330]); noise(t + 0.18, 0.55, 0.5, 'lowpass', 900, 80, 1); thud(t + 0.18, 0.9); } },
+    twin: { ready: t => run((f, x, i) => { tone('triangle', f, f * 1.12, x, i ? 0.34 : 0.16, 0.39, cue); noise(x, 0.12, 0.35, 'bandpass', 2000, 6500, 2); }, t, 0.13, [1175, 1760]),
+      close: t => { run((f, x) => { tone('triangle', f, f * 0.85, x, 0.2, 0.39, cue); noise(x, 0.1, 0.35, 'bandpass', 5000, 1200, 2); }, t, 0.11, [1480, 830]); thud(t + 0.23, 0.6); } },
+    brush: { ready: t => run((f, x) => { twang(f, x); tone('triangle', f, f, x, 0.3, 0.36, cue); }, t, 0.07, [440, 523, 659, 880]),
+      close: t => { run((f, x) => { twang(f, x); tone('triangle', f, f, x, 0.16, 0.4, cue); }, t, 0.07, [880, 587, 392, 262]); noise(t + 0.1, 0.16, 0.3, 'bandpass', 3400, 1500, 3); thud(t + 0.27, 0.6); } }
+  };
   const FX = {
+    ready: (t, id) => arm(t, id, 'ready'),
+    close: (t, id) => arm(t, id, 'close'),
     tap: t => { noise(t, 0.035, 0.6, 'bandpass', 2600, 1800, 3); },
     chalk: t => { for (let i = 0; i < 3; i++) noise(t + i * 0.07, 0.06, 0.16, 'bandpass', 3200 + Math.random() * 1500, 2400, 5); },
     card: t => { noise(t, 0.12, 0.3, 'bandpass', 900, 4200, 1.4); },

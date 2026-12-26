@@ -10,15 +10,32 @@ window.Arsenal = (function () {
   async function strip(e) {
     if (!e) return; if (!W.web()) { e.innerHTML = '<p>手機體感要用網頁版。這裡可以用滑鼠、觸控筆或手指畫。</p>'; return; }
     const s = W.state, code = s === 'ready' || s === 'wait' ? W.id : ''; e.classList.toggle('on', s === 'on');
-    e.innerHTML = `<div class="qr"></div><p><b>${LINK[s] || ''}</b>${W.note ? `<br>${esc(W.note)}` : ''}<br><span class="label">${s === 'on' ? '點一下手機，舉好停一下，看到「揮！」就畫，畫完自動停。握緊手機，和旁邊隔一個手臂。' : '手機和電腦連同一個 Wi-Fi 最穩。沒有手機，直接在畫板上畫。'}</span></p>${s === 'on' ? '<button class="btn box small" data-v="renew">換一支手機</button>' : ''}`;
+    e.innerHTML = `<div class="qr"></div><p><b>${LINK[s] || ''}</b>${W.note ? `<br>${esc(W.note)}` : ''}<br><span class="label">${s === 'on' ? '點一下手機。停穩，圓圈變綠就揮；畫完停住，自動定格。握緊手機，和旁邊隔一個手臂。' : '手機和電腦連同一個 Wi-Fi 最穩。沒有手機，直接在畫板上畫。'}</span></p>${s === 'on' ? '<button class="btn box small" data-v="renew">換一支手機</button>' : ''}`;
     if (code && window.crypto) { qrFor = code; try { const svg = await W.qr(), q = e.querySelector('.qr'); if (q && qrFor === W.id && W.state !== 'on') q.innerHTML = svg; } catch (x) { console.warn(x); } }
+  }
+  /* 先響武器的收招聲，再響得分聲，才聽得出「結束了」 */
+  const closing = (id, s) => { S.sfx('close', id); setTimeout(() => S.sfx(s >= 0.75 ? 'level' : 'land'), 480); };
+  /* 手機傳來的動作畫到畫板上，並說出現在該做什麼。學生揮的時候看的是大螢幕 */
+  function feel(pad, cue, id) {
+    let st = ''; const say = (s, t) => { if (st === s) return; st = s; cue.textContent = t; cue.dataset.s = s; };
+    return { idle: () => { st = ''; delete cue.dataset.s; }, on(x) {
+      if (x.t === 'aim' && Array.isArray(x.p) && x.p.length === 2) { const p = x.p.map(v => Math.max(-1, Math.min(1, +v || 0))), go = x.s === 'ready'; if (go && st !== 'ready') S.sfx('ready', id()); pad.aim({ s: go ? 'ready' : 'calm', k: Math.max(0, Math.min(1, +x.k || 0)), p }); say(go ? 'ready' : 'calm', go ? '揮！' : '停穩…'); }
+      if (x.t === 'start') { pad.begin(); say('draw', '畫完就停住'); if (!x.again) S.sfx('swing'); }
+      if (x.t === 'pt') { pad.feed(A.clean(x.p)); const k = Math.max(0, Math.min(1, +x.c || 0)); pad.close(k); if (k > 0.15) say('shut', '收招…'); else say('draw', '畫完就停住'); }
+      if (x.t === 'again') { pad.clear(); S.sfx('wrong'); say('again', '不算，停穩再揮'); }
+    } };
   }
   /* 上課前先接好手機 */
   async function pair() {
     W.start(); const old = W.on; let pad = null, w = A.LIST[0]; W.say({ t: 'state', armed: false });
-    await ask(`<div class="panel" style="--w:56em"><h2>體感手機</h2><p class="lead">魔王快倒下時，用手機揮出最後一擊。一支手機就夠，接好可以先練習。</p><div class="pair"><div class="pad box"><canvas></canvas></div><div class="lk" id="lk"></div></div><div class="row center" style="margin-top:1.2em"><button class="btn box main" data-v="">完成</button></div></div>`, {
+    await ask(`<div class="panel" style="--w:56em"><h2>體感手機</h2><p class="lead">魔王快倒下時，用手機揮出最後一擊。一支手機就夠，接好可以先練習。</p><div class="pair"><div class="f-pad"><div class="pad box"><canvas></canvas><div class="sc"></div></div><p class="cue" id="fc"></p></div><div class="lk" id="lk"></div></div><div class="row center" style="margin-top:1.2em"><button class="btn box main" data-v="">完成</button></div></div>`, {
       esc: true,
-      ready: () => { pad = A.Pad($('#modal canvas')); pad.set(w); strip($('#lk')); W.on = m => { if (m.t === 'link') strip($('#lk')); if (m.t === 'pick' && A.get(m.w)) { w = A.get(m.w); pad.set(w); } if (m.t === 'start') pad.begin(); if (m.t === 'pt') pad.feed(A.clean(m.p)); }; },
+      ready: () => { const sc = $('#modal .sc'), cue = $('#fc'), rest = () => { f.idle(); cue.textContent = `${w.figure}：${w.tip}`; }; pad = A.Pad($('#modal canvas')); const f = feel(pad, cue, () => w.id); pad.set(w); rest(); strip($('#lk'));
+        W.on = m => {
+          if (m.t === 'link') return strip($('#lk')); if (m.t === 'pick' && A.get(m.w)) { w = A.get(m.w); pad.set(w); sc.innerHTML = ''; return rest(); }
+          if (m.t === 'aim' || m.t === 'start') sc.innerHTML = ''; f.on(m); if (m.t === 'cancel' || m.t === 'lost') { pad.clear(); rest(); }
+          if (m.t === 'end') { const p = A.clean(m.p); if (p.length < 2) return; pad.finish(p); const s = A.similarity(p, w.id); sc.innerHTML = `<b>${Math.round(s * 100)}%</b><span>${A.grade(s)}</span>`; closing(w.id, s); rest(); }
+        }; },
       on: v => { if (v === 'renew') { W.renew(); return false; } }
     });
     pad.stop(); W.on = old;
@@ -36,16 +53,16 @@ window.Arsenal = (function () {
         const ui = () => { m.querySelectorAll('.arm').forEach(b => { b.classList.toggle('on', b.dataset.v === w.id); b.setAttribute('aria-pressed', b.dataset.v === w.id); }); $('#fc').textContent = `${w.figure}：${w.tip}`; };
         const end = (pts, s) => {
           if (busy) return; busy = true; W.now = { t: 'state', armed: false }; s = s == null ? A.similarity(pts, w.id) : s; out = { w, s, pts }; last = w.id;
-          m.querySelector('.sc').innerHTML = `<b>${Math.round(s * 100)}%</b><span>${A.grade(s)}</span>`; m.querySelector('.fin').classList.add('done'); S.sfx(s >= 0.75 ? 'level' : 'land'); setTimeout(() => done('ok'), 1150);
+          m.querySelector('.sc').innerHTML = `<b>${Math.round(s * 100)}%</b><span>${A.grade(s)}</span>`; m.querySelector('.fin').classList.add('done'); closing(w.id, s); setTimeout(() => done('ok'), 1300);
         };
         m.pick = id => { if (busy) return; w = A.get(id); pad.set(w); ui(); state(); };
         m.plain = () => { if (busy) return; w = A.get('sword'); end(w.shape, 0.75); };
-        pad = A.Pad(m.querySelector('canvas'), { ok: () => !busy, start: () => S.sfx('swing'), small: () => toast('畫大一點'), done: p => end(p) }); pad.set(w); ui(); strip($('#lk')); state();
+        pad = A.Pad(m.querySelector('canvas'), { ok: () => !busy, start: () => S.sfx('swing'), small: () => toast('畫大一點'), done: p => end(p) }); const f = feel(pad, $('#fc'), () => w.id); pad.set(w); ui(); strip($('#lk')); state();
         W.on = x => {
           if (x.t === 'link') return strip($('#lk')); if (busy) return;
           if (x.t === 'pick' && A.get(x.w)) { S.sfx('tap'); w = A.get(x.w); pad.set(w); return ui(); }
-          if (x.t === 'start') { pad.begin(); if (!x.again) S.sfx('swing'); } if (x.t === 'pt') pad.feed(A.clean(x.p)); if (x.t === 'cancel' || x.t === 'lost') pad.clear();
-          if (x.t === 'end') { const p = A.clean(x.p); if (A.get(x.w) && x.w !== w.id) { w = A.get(x.w); pad.set(w); ui(); } if (p.length < 2) return pad.clear(); pad.begin(); pad.feed(p); end(p); }
+          f.on(x); if (x.t === 'cancel' || x.t === 'lost') { pad.clear(); f.idle(); ui(); }
+          if (x.t === 'end') { const p = A.clean(x.p); if (A.get(x.w) && x.w !== w.id) { w = A.get(x.w); pad.set(w); ui(); } if (p.length < 2) return pad.clear(); pad.finish(p); f.idle(); ui(); end(p); }
         };
         digits(m, '.arm'); S.sfx('charge');
       },

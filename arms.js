@@ -85,59 +85,76 @@
   }
   /* 起揮的瞬間，在正前方放一個水平的指標，之後跟著手機一起轉；記它左右、上下轉了多少（弧度）。
      正前方可能是上緣（像拿遙控器、握劍）或背面（像拍照，直拿橫拿都算）。兩種都記，上下揮時動得多的那個才是。
-     add(aims) 回傳 {p：目前這條線的新點, reset：換了指標，整條要重畫} */
-  function tracker(first) {
+     dead：動不到這麼多就不記，手抖才不會畫進去。add(aims) 回傳 {p：目前這條線的新點, reset：換了指標，整條要重畫} */
+  function tracker(first, dead) {
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], all = [0, 1].map(k => ({ k, h: Math.hypot(first[k][0], first[k][1]) })).filter(c => c.h > 0.35).sort((a, b) => b.h - a.h);
     all.forEach(c => { const f = [first[c.k][0] / c.h, first[c.k][1] / c.h, 0]; c.c = first.map(a => dot(f, a)); c.az = Math.atan2(f[1], f[0]); c.x = 0; c.lo = c.hi = 0; c.pts = [[0, 0]]; });
     let cur = all[0];
     return { get pts() { return cur.pts; }, add(a) {
       for (const c of all) {
         const v = [0, 1, 2].map(i => c.c[0] * a[0][i] + c.c[1] * a[1][i] + c.c[2] * a[2][i]), az = Math.atan2(v[1], v[0]); let s = az - c.az; if (s > Math.PI) s -= TAU; if (s < -Math.PI) s += TAU;
-        c.az = az; c.x -= s; const y = Math.asin(Math.max(-1, Math.min(1, v[2]))); c.lo = Math.min(c.lo, y); c.hi = Math.max(c.hi, y); c.pts.push([c.x, -y]);
+        c.az = az; c.x -= s; const y = Math.asin(Math.max(-1, Math.min(1, v[2]))); c.lo = Math.min(c.lo, y); c.hi = Math.max(c.hi, y); const e = c.pts[c.pts.length - 1]; c.nu = !dead || Math.hypot(c.x - e[0], -y - e[1]) > dead; if (c.nu) c.pts.push([c.x, -y]);
       }
       const o = all.find(c => c !== cur), reset = !!o && o.hi - o.lo > 0.08 && o.hi - o.lo > 1.7 * (cur.hi - cur.lo); if (reset) cur = o;
-      return { p: reset ? cur.pts : cur.pts.slice(-1), reset };
+      return { p: reset ? cur.pts : cur.nu ? cur.pts.slice(-1) : [], reset };
     } };
   }
   const MIN = 0.2; // 揮動範圍小於約 11 度，當作沒揮
 
-  /* 不用按住：點一下之後自己等手拿穩、偵測起揮、判斷畫完。add(aims, 毫秒) 回傳這一刻發生的事：
-     ready 拿穩了可以揮；start 開始揮；pt 線變長（reset：整條重畫）；again 停住了卻認不出來，不算數，直接再揮；done 畫完（pts）；out 太久沒動 */
-  const AUTO = { good: 0.72, some: 0.35, still: 0.06, go: 0.13, slash: 0.17, long: 9000, idle: 25000 };
+  /* 去手抖：手慢時抹平，揮快時緊跟（One Euro 濾波）。輸入輸出都是 aims */
+  function steady() {
+    let v = null, d = null, t0 = 0; const k = (hz, dt) => 1 - Math.exp(-TAU * hz * dt);
+    return (a, t) => {
+      if (!v) { v = a.map(q => q.slice()); d = a.map(() => [0, 0, 0]); t0 = t; return v; } const dt = Math.min(0.1, Math.max(0.004, (t - t0) / 1000)); t0 = t;
+      v = v.map((o, i) => { d[i] = d[i].map((e, j) => e + ((a[i][j] - o[j]) / dt - e) * k(1.5, dt)); const h = k(0.9 + 1.5 * Math.hypot(...d[i]), dt), q = o.map((e, j) => e + (a[i][j] - e) * h), L = Math.hypot(...q) || 1; return q.map(e => e / L); });
+      return v;
+    };
+  }
+  /* 畫出來的線再抹順一次，頭尾不動 */
+  const iron = p => { for (let i = 0; i < 8; i++) p = smooth(p); return p; };
+  /* 不用按住。三個明確的階段：
+     calm 停穩（圓圈轉滿）→ ready 可以揮，手離開起點圓圈才開始畫 → draw 畫；停住時收招圈轉滿就定格，中途再動就取消。
+     add(aims, 毫秒) 回傳：aim 還沒畫（s 階段、k 停穩進度、p 離圓心多遠）；ready；start；pt（close 收招進度，reset 整條重畫）；again 認不出來，不算數，重新停穩；done（pts）；out 太久沒動 */
+  const AUTO = { good: 0.72, some: 0.35, hold: 500, zone: 0.12, still: 0.05, shut: 420, quit: 900, long: 10000, idle: 30000 };
   function catcher(id) {
-    const w = get(id), poses = [], ang = (a, b) => Math.max(...[0, 1].map(k => Math.acos(Math.max(-1, Math.min(1, a[k][0] * b[k][0] + a[k][1] * b[k][1] + a[k][2] * b[k][2])))));
-    let st = 'calm', t0 = null, tr = null, at = [], begun = 0, checked = 0, best = null, up = 0, stops = [], since = 0;
-    const calm = (t, ms, lim) => { if (poses[0].t > t - ms) return false; const now = poses[poses.length - 1].a; return poses.every(q => q.t < t - ms || ang(q.a, now) < lim); };
-    const last = (t, ms) => { let i = at.length - 1; while (i > 0 && at[i] > t - ms) i--; return tr.pts.slice(i); };
-    const listen = t => { st = 'ready'; since = t; tr = null; best = null; stops = []; poses.splice(0, poses.length - 1); };
-    /* 起手擺位置、收手放下來都會多出一段：去頭去尾找最像的那一段 */
+    const w = get(id), clear = steady(), off = q => Math.hypot(q[0], q[1]);
+    let st = 'calm', since = null, tr = null, rest = null, restT = 0, begun = 0, checked = 0, best = null, up = 0, stops = [];
+    const tip = () => tr.pts[tr.pts.length - 1], anchor = (a, t) => { tr = tracker(a, 0.012); rest = [0, 0]; restT = t; };
+    /* 停了多久：離上次停的地方超過 still 就重新算 */
+    const held = t => { const q = tip(); if (Math.hypot(q[0] - rest[0], q[1] - rest[1]) > AUTO.still) { rest = q; restT = t; } return t - restT; };
+    const calm = (a, t) => { st = 'calm'; since = t; best = null; stops = []; anchor(a, t); };
+    /* 收手放下來會多出一段：去頭去尾找最像的那一段 */
     const whole = () => {
       const p = tr.pts, n = p.length; let b = best || { s: 0, pts: p }; const heads = [...new Set([0, 0.08, 0.16, 0.24, 0.32].map(k => Math.floor(n * k)).concat(stops.filter(i => i < n * 0.6)))];
       for (const i of heads) for (const k of [1, 0.92, 0.84, 0.76, 0.68, 0.6]) { const q = p.slice(i, Math.ceil(n * k)); if (size(q) < MIN) continue; const s = similarity(q, id); if (s > b.s + 0.02) b = { s, pts: q }; }
       return b;
     };
     const end = b => { st = 'done'; return { e: 'done', pts: b.pts, s: b.s }; };
-    return { get state() { return st; }, add(a, t) {
-      if (st === 'done' || st === 'out') return null; if (t0 == null) t0 = since = t;
-      poses.push({ a, t }); while (poses.length > 2 && poses[1].t < t - 460) poses.shift();
-      if (st === 'calm') { if (t - t0 > 300 && calm(t, 260, 0.09) || t - t0 > 3000) { listen(t); return { e: 'ready' }; } return null; }
+    return { get state() { return st; }, add(raw, t) {
+      if (st === 'done' || st === 'out') return null; const a = clear(raw, t); if (since == null) calm(a, t);
+      if (st === 'calm') {
+        tr.add(a); const h = held(t); if (h < 20 && off(tip()) > AUTO.still) anchor(a, t); // 還在動，圓圈跟著手走
+        if (h >= AUTO.hold || t - since > 4000) { st = 'ready'; since = t; anchor(a, t); return { e: 'ready' }; }
+        return { e: 'aim', s: 'calm', k: h / AUTO.hold, p: [0, 0] };
+      }
+      const r = tr.add(a), h = held(t), p = tr.pts;
       if (st === 'ready') {
         if (t - since > AUTO.idle) { st = 'out'; return { e: 'out' }; }
-        const near = poses.filter(q => q.t >= Math.max(since, t - 240)); if (near.length < 2) return null; const k = tracker(near[0].a); near.slice(1).forEach(q => k.add(q.a));
-        if (size(k.pts) < (w.line ? AUTO.slash : AUTO.go)) return null; // 慢慢移到起點不算起揮
-        st = 'draw'; tr = k; at = near.map(q => q.t); begun = checked = up = t; best = null; stops = []; return { e: 'start', p: k.pts.slice() };
+        if (off(tip()) < AUTO.zone) { if (h > 700 && off(tip()) > 0.03) anchor(a, t); return { e: 'aim', s: 'ready', k: 1, p: tip().slice() }; }
+        // 出圈了：線從圓心開始，圈內的晃動不要
+        let i = p.length - 1; while (i > 0 && off(p[i]) > 0.035) i--; p.splice(0, i); p[0] = [0, 0]; st = 'draw'; begun = checked = up = t; return { e: 'start', p: p.slice() };
       }
-      const r = tr.add(a); at.push(t); const back = { e: 'pt', p: r.p, reset: r.reset }; if (r.reset) best = null;
-      if (t - checked < 80) return back; checked = t; const p = tr.pts, big = size(p) >= MIN;
-      if (big) {
+      const back = { e: 'pt', p: r.p, reset: r.reset, close: 0 }; if (r.reset) best = null;
+      const good = best && best.s >= AUTO.good, lim = good ? AUTO.shut : AUTO.quit; if (h > 140) back.close = Math.min(1, (h - 140) / (lim - 140));
+      if (h < lim && t - checked < 80) return back; checked = t; const big = size(p) >= MIN;
+      if (big && r.p.length || big && !best) {
         let s = similarity(p, id), q = p; for (const i of stops.slice(-2)) { const c = p.slice(i); if (size(c) > MIN && size(c) > 0.45 * size(p)) { const z = similarity(c, id); if (z > s + 0.05) { s = z; q = c; } } }
         if (!best || s > best.s + 0.005) up = t; if (!best || s >= best.s - 0.01) best = { s: Math.max(s, best ? best.s : 0), pts: q.slice() };
-        if (best.s >= AUTO.good && (s < best.s - 0.08 || !w.line && t - up > (best.s > 0.9 ? 240 : 420)) || best.s >= 0.5 && s < best.s - 0.2) return end(best);
+        if (best.s >= AUTO.good && (s < best.s - 0.08 || !w.line && t - up > (best.s > 0.9 ? 260 : 440)) || best.s >= 0.5 && s < best.s - 0.2) return end(best);
       }
-      const hush = ms => t - begun > ms && size(last(t, ms)) < AUTO.still;
-      if (best && best.s >= AUTO.good && hush(w.line ? 160 : 260)) return end(best);
-      if (hush(300) && (!stops.length || size(p.slice(stops[stops.length - 1])) > MIN)) stops.push(p.length - 1);
-      if (hush(850) || t - begun > AUTO.long) { const b = big ? whole() : { s: 0 }; if (b.s >= AUTO.some) return end(b); listen(t); return { e: 'again', small: !big }; }
+      if (best && best.s >= AUTO.good && h >= AUTO.shut) return end(best);
+      if (h > 280 && (!stops.length || size(p.slice(stops[stops.length - 1])) > MIN)) stops.push(p.length - 1);
+      if (h >= AUTO.quit || t - begun > AUTO.long) { const b = big ? whole() : { s: 0 }; if (b.s >= AUTO.some) return end(b); calm(a, t); return { e: 'again', small: !big }; }
       return back;
     } };
   }
@@ -150,31 +167,45 @@
 
   /* 畫板：底下是圖形範例和跑動的光點，上面是畫出來的線。o.done(pts)：手指或滑鼠畫完；o.start()：開始畫。 */
   function Pad(cv, o) {
-    o = o || {}; const c = cv.getContext('2d'); let w = LIST[0], raw = [], live = false, box = null, id = null, off = false, ended = 0; const t0 = performance.now();
+    o = o || {}; const c = cv.getContext('2d'); let w = LIST[0], raw = [], live = false, box = null, id = null, off = false, aim = null, shut = 0, done = 0; const t0 = performance.now();
     const fit = () => { const r = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== Math.round(W * r) || cv.height !== Math.round(H * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r); } c.setTransform(r, 0, 0, r, 0, 0); return [W, H]; };
     const line = p => { c.beginPath(); p.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke(); };
-    /* 感應器的線：邊畫邊縮放到框內 */
-    const place = (W, H) => { if (box === 'px') return raw; const s = Math.max(size(raw), 0.7), xs = raw.map(q => q[0]), ys = raw.map(q => q[1]), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2, k = Math.min(W, H) * 0.72 / s; return raw.map(q => [W / 2 + (q[0] - cx) * k, H / 2 + (q[1] - cy) * k]); };
+    /* 感應器的線：從範例的起點出發，大小固定；快出框才縮。定格後置中，和範例疊在一起比 */
+    const REACH = 0.36, soft = p => { if (p.length < 3) return line(p); c.beginPath(); c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2); c.lineTo(...p[p.length - 1]); c.stroke(); };
+    const place = (W, H, S, g) => {
+      if (box === 'px') return raw; const b = q => { const x = q.map(e => e[0]), y = q.map(e => e[1]); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; };
+      if (done) { const [l, r, u, d] = b(raw), k = S * 2 / Math.max(r - l, d - u, 0.01); return iron(raw).map(q => [W / 2 + (q[0] - (l + r) / 2) * k, H / 2 + (q[1] - (u + d) / 2) * k]); }
+      const v = iron(raw), p = v.map(q => [g[0] + (q[0] - raw[0][0]) * S / REACH, g[1] + (q[1] - raw[0][1]) * S / REACH]), [l, r, u, d] = b(p), m = S * 0.2, k = Math.min(1, (W - 2 * m) / (r - l || 1), (H - 2 * m) / (d - u || 1)), sh = (lo, hi, L) => Math.max(m - lo * k, Math.min(L - m - hi * k, 0));
+      return p.map(q => [q[0] * k + sh(l, r, W), q[1] * k + sh(u, d, H)]);
+    };
+    const circle = (x, y, r, k) => { c.beginPath(); c.arc(x, y, Math.max(1, r), -Math.PI / 2, -Math.PI / 2 + TAU * k); c.stroke(); };
     function draw() {
       if (off || !cv.isConnected) return; const [W, H] = fit(), S = Math.min(W, H) * 0.36, m = Math.max(...w.shape.flat().map(Math.abs)); c.clearRect(0, 0, W, H); c.lineJoin = c.lineCap = 'round';
       const g = resample(w.shape, 90).map(q => [W / 2 + q[0] / m * S, H / 2 + q[1] / m * S]), k = (performance.now() - t0) / 1900 % 1.25;
-      c.globalAlpha = raw.length ? 0.18 : 0.42; c.strokeStyle = w.col; c.lineWidth = S * 0.09; c.setLineDash([S * 0.02, S * 0.17]); line(g); c.setLineDash([]);
-      if (!raw.length) { const i = Math.min(89, Math.floor(k * 90)); c.globalAlpha = 0.9; c.lineWidth = S * 0.05; line(g.slice(Math.max(0, i - 16), i + 1)); c.fillStyle = '#fffdf4'; c.beginPath(); c.arc(...g[i], S * 0.06, 0, TAU); c.fill(); }
-      else { const p = place(W, H); c.strokeStyle = w.col; c.globalAlpha = 0.3; c.lineWidth = S * 0.16; line(p); c.globalAlpha = 1; c.lineWidth = S * 0.06; line(p); c.strokeStyle = '#fffdf4'; c.lineWidth = S * 0.022; line(p); }
+      c.globalAlpha = raw.length && !done ? 0.3 : 0.42; c.strokeStyle = w.col; c.lineWidth = S * 0.09; c.setLineDash([S * 0.02, S * 0.17]); line(g); c.setLineDash([]);
+      if (!raw.length && !(aim && aim.s === 'calm')) { const i = Math.min(89, Math.floor(k * 90)); c.globalAlpha = aim ? 0.5 : 0.9; c.lineWidth = S * 0.05; line(g.slice(Math.max(0, i - 16), i + 1)); c.fillStyle = '#fffdf4'; c.beginPath(); c.arc(...g[i], S * 0.06, 0, TAU); c.fill(); }
+      if (raw.length) {
+        const p = place(W, H, S, g[0]), e = p[p.length - 1], lit = done ? Math.max(0, 1 - (performance.now() - done) / 500) : 0; c.strokeStyle = w.col; c.globalAlpha = 0.3 + 0.5 * lit; c.lineWidth = S * (0.16 + 0.2 * lit); soft(p); c.globalAlpha = 1; c.lineWidth = S * 0.06; soft(p); c.strokeStyle = '#fffdf4'; c.lineWidth = S * 0.022; soft(p);
+        if (box === 'air' && !done) { c.fillStyle = '#fffdf4'; c.beginPath(); c.arc(...e, S * 0.055, 0, TAU); c.fill(); if (shut > 0) { c.lineWidth = S * 0.05; c.strokeStyle = '#7fd08a'; circle(...e, S * 0.17, shut); } }
+      } else if (aim) { // 起點圓圈：停穩時轉滿，變綠就可以揮
+        const go = aim.s === 'ready', [x, y] = g[0], R = S * AUTO.zone / REACH; c.globalAlpha = 0.35; c.lineWidth = S * 0.03; c.strokeStyle = '#fffdf4'; circle(x, y, R, 1); c.globalAlpha = 1; c.lineWidth = S * 0.06; c.strokeStyle = go ? '#7fd08a' : '#f2c94c'; circle(x, y, R * (go ? 1 + 0.06 * Math.sin(performance.now() / 120) : 1), aim.k);
+        c.fillStyle = '#fffdf4'; c.beginPath(); c.arc(x + aim.p[0] * S / REACH, y + aim.p[1] * S / REACH, S * 0.07, 0, TAU); c.fill();
+      }
       c.globalAlpha = 1; requestAnimationFrame(draw);
     }
     const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.clientWidth / r.width, (e.clientY - r.top) * cv.clientHeight / r.height]; };
     const api = {
-      set: x => { w = x; api.clear(); }, clear: () => { if (id == null) { raw = []; box = null; } }, stop: () => { off = true; },
-      feed: p => { if (box !== 'air') { raw = []; box = 'air'; } raw.push(...p); if (raw.length > 1500) raw.splice(0, raw.length - 1500); }, begin: () => { raw = []; box = 'air'; id = null; }, get points() { return raw; }, get size() { return [cv.clientWidth, cv.clientHeight]; }
+      set: x => { w = x; api.clear(); }, clear: () => { if (id == null) { raw = []; box = null; aim = null; shut = done = 0; } }, stop: () => { off = true; },
+      feed: p => { if (box !== 'air') { raw = []; box = 'air'; } raw.push(...p); if (raw.length > 1500) raw.splice(0, raw.length - 1500); }, begin: () => { raw = []; box = 'air'; id = null; aim = null; shut = done = 0; },
+      aim: x => { if (id != null) return; raw = []; box = null; done = shut = 0; aim = x; }, close: k => { shut = k; }, finish: p => { api.begin(); raw = p.slice(); done = performance.now(); }, get points() { return raw; }, get size() { return [cv.clientWidth, cv.clientHeight]; }
     };
     if (o.done) {
-      cv.onpointerdown = e => { if (e.button || id != null || (o.ok && !o.ok())) return; e.preventDefault(); id = e.pointerId; cv.setPointerCapture(id); raw = [at(e)]; box = 'px'; if (o.start) o.start(); };
+      cv.onpointerdown = e => { if (e.button || id != null || (o.ok && !o.ok())) return; e.preventDefault(); id = e.pointerId; cv.setPointerCapture(id); raw = [at(e)]; box = 'px'; aim = null; shut = done = 0; if (o.start) o.start(); };
       cv.onpointermove = e => { if (e.pointerId !== id) return; (e.getCoalescedEvents ? e.getCoalescedEvents() : [e]).forEach(x => raw.push(at(x))); if (!raw.length) raw.push(at(e)); };
       cv.onpointerup = cv.onpointercancel = e => { if (e.pointerId !== id) return; id = null; const p = raw; if (e.type === 'pointercancel' || size(p) < Math.min(cv.clientWidth, cv.clientHeight) * 0.18) { raw = []; if (o.small && e.type !== 'pointercancel') o.small(); return; } o.done(p); };
     }
     draw(); return api;
   }
 
-  return { LIST, get, N, resample, len, size, similarity, force, grade, aims, tracker, catcher, MIN, clean, path, icon, Pad };
+  return { LIST, get, N, resample, len, size, similarity, force, grade, aims, tracker, catcher, steady, iron, MIN, clean, path, icon, Pad };
 });

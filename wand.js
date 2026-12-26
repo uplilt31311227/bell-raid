@@ -5,15 +5,15 @@
   let w = A.LIST[0], armed = false, team = 0, linked = false, air = false, asked = false, denied = false, hear = false, pose = null, poseAt = 0, track = null, out = [], sendT = 0, pad = null, sent = false, over = false, lock = null;
   const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('show'), 2400); };
   const buzz = p => { if (navigator.vibrate) try { navigator.vibrate(p); } catch (e) { /* 不支援就算了 */ } };
-  /* iPhone 不會震動，用短音提示。點按時傳 0 先打開聲音 */
-  let ac = null; const beep = f => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); if (!f) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.frequency.value = f; g.gain.setValueAtTime(0.18, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.17); } catch (e) { /* 沒聲音也能玩 */ } };
+  /* iPhone 不會震動，手機也出聲。聲音要在點按的當下打開；大螢幕才是主角，手機小聲一點 */
+  const S = window.Sound, wakeSound = () => { S.init(); S.setVol('sfx', 0.6); };
   const stopPage = (h, p) => { over = true; track = null; if (pad) pad.stop(); root.innerHTML = `<div class="w-mid"><h1>${h}</h1><p>${p}</p></div>`; };
   if (!/^[a-z0-9]{12}$/.test(id)) return stopPage('請掃大螢幕上的 QR 碼', '這一頁要從大螢幕連過來才能用。');
   const send = window.WandLink.phone(id, got);
 
-  root.innerHTML = `<div class="w-mid"><h1>體感武器</h1><p>手機像握劍或拿遙控器一樣握緊，和旁邊的人隔一個手臂。<br>點一下畫面就放手，聽到嗶聲或看到「揮！」再畫。畫完會自動停。</p><button class="btn box main" id="go">拿起武器</button><p class="label" id="st">正在連上大螢幕…</p></div>`;
+  root.innerHTML = `<div class="w-mid"><h1>體感武器</h1><p>手機像握劍或拿遙控器一樣握緊，和旁邊的人隔一個手臂。<br>點一下畫面就放手。停穩，圓圈變綠就揮；畫完停住，自動定格。</p><button class="btn box main" id="go">拿起武器</button><p class="label" id="st">正在連上大螢幕…</p></div>`;
   $('#go').onclick = async () => {
-    air = await sensor(); asked = true; wake(); if (!over) main();
+    wakeSound(); air = await sensor(); asked = true; wake(); if (!over) main();
   };
   /* 打開感應器。iPhone 要在點按的當下問權限 */
   async function sensor() {
@@ -40,33 +40,34 @@
     /* 點一下就好：拿穩、起揮、畫完都自己偵測。再點一次取消 */
     hold.addEventListener('click', () => {
       if (!air || sent) return; if (track) { stop(); return ui(); } if (!pose) return toast('感應器還沒準備好，再點一次');
-      beep(0); pad.clear(); show(''); track = A.catcher(w.id); ui();
+      wakeSound(); pad.clear(); show(''); track = A.catcher(w.id); ui();
     });
     ui();
   }
   /* 停止偵測。畫到一半就通知大螢幕把線擦掉 */
-  function stop() { if (!track) return; const d = track.state === 'draw'; track = null; out = []; if (pad) pad.clear(); if (d) send({ t: 'cancel' }); }
+  function stop() { if (!track) return; track = null; out = []; if (pad) pad.clear(); send({ t: 'cancel' }); }
   function move() {
     const t = performance.now(), r = track.add(pose, t); if (!r) return;
-    if (r.e === 'ready') { buzz(60); beep(880); return ui(); }
+    if (r.e === 'aim') { pad.aim(r); if (t - sendT > 45) { sendT = t; send({ t: 'aim', s: r.s, k: +r.k.toFixed(2), p: r.p.map(v => +v.toFixed(3)) }); } return; }
+    if (r.e === 'ready') { pad.aim({ s: 'ready', k: 1, p: [0, 0] }); send({ t: 'aim', s: 'ready', k: 1, p: [0, 0] }); buzz(90); S.sfx('ready', w.id); return ui(); }
     if (r.e === 'out') { stop(); toast('等太久了，再點一下開始'); return ui(); }
-    if (r.e === 'again') { pad.clear(); out = []; send({ t: 'cancel' }); buzz([30, 40, 30]); toast(r.small ? '動作太小，手臂揮大一點' : `還不像「${w.figure}」，不算，直接再揮一次`); return ui(); }
-    if (r.e === 'done') { track = null; out = []; beep(1320); pad.begin(); pad.feed(r.pts); finish(r.pts); return ui(); }
+    if (r.e === 'again') { pad.clear(); out = []; send({ t: 'again' }); buzz([30, 40, 30]); S.sfx('wrong'); toast(r.small ? '動作太小，手臂揮大一點' : `還不像「${w.figure}」，不算。停穩，圓圈變綠再揮`); return ui(); }
+    if (r.e === 'done') { track = null; out = []; S.sfx('close', w.id); pad.finish(r.pts); finish(r.pts); return ui(); }
     if (r.e === 'start' || r.reset) { pad.begin(); out = []; send({ t: 'start', again: r.e === 'start' ? 0 : 1 }); if (r.e === 'start') ui(); }
-    r.p.forEach(p => out.push(p.map(v => +v.toFixed(4)))); pad.feed(r.p); if (t - sendT > 45) { sendT = t; send({ t: 'pt', p: out }); out = []; }
+    r.p.forEach(p => out.push(p.map(v => +v.toFixed(4)))); pad.feed(r.p); pad.close(r.close || 0); if (t - sendT > 45) { sendT = t; send({ t: 'pt', p: out, c: +(r.close || 0).toFixed(2) }); out = []; }
   }
   /* 畫完：輪到這一隊就交給大螢幕算；平常當練習，自己看分數 */
   function finish(p) {
     p = A.clean(p.length > 1500 ? A.resample(p, 1000) : p); const flat = p.length > 400 ? A.resample(p, 400) : p;
     if (armed) { if (send({ t: 'end', p: flat.map(q => q.map(v => +v.toFixed(4))), w: w.id })) { sent = true; buzz([30, 30, 90]); ui(); return; } toast('和大螢幕斷線了，連上後再點一下'); return pad.clear(); }
-    send({ t: 'cancel' }); const s = A.similarity(p, w.id); show(`練習　${Math.round(s * 100)}%　${A.grade(s)}`); buzz(40);
+    send({ t: 'end', p: flat.map(q => q.map(v => +v.toFixed(4))), w: w.id }); const s = A.similarity(p, w.id); show(`練習　${Math.round(s * 100)}%　${A.grade(s)}`); buzz(40);
   }
   const show = t => { const e = $('#res'); if (e) e.textContent = t; };
   function ui() {
     if (over || !$('#hold')) return; $('#st').textContent = !linked ? '正在連上大螢幕…' : armed ? `最後一擊！第 ${team} 隊出手` : '已連上，可以先練習'; document.body.classList.toggle('armed', armed && linked);
     const k = track ? track.state : ''; $('#hold').classList.toggle('held', !!k); $('#hold').classList.toggle('now', k === 'ready');
     root.querySelectorAll('[data-w]').forEach(b => b.classList.toggle('on', b.dataset.w === w.id)); $('#how').textContent = air ? '改用手指畫' : '改用揮的'; if (k !== 'draw' && !(pad.points.length && !k)) pad.set(w);
-    $('#tip').textContent = sent ? '看大螢幕' : air ? (k === 'calm' ? '舉好手機，停一下…' : k === 'ready' ? `揮！畫「${w.figure}」` : k ? '畫完會自動停' : `點一下，再揮出「${w.figure}」`) : `用手指畫「${w.figure}」`;
+    $('#tip').textContent = sent ? '看大螢幕' : air ? (k === 'calm' ? '停穩…' : k === 'ready' ? `揮！畫「${w.figure}」` : k ? '畫完就停住' : `點一下，準備揮「${w.figure}」`) : `用手指畫「${w.figure}」`;
   }
   function got(m) {
     if (over) return;
