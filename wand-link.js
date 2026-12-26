@@ -17,10 +17,18 @@ window.WandLink = (function () {
   H.send = m => { if (conn && conn.open) try { conn.send(m); } catch (e) { /* 斷線由心跳處理 */ } };
   /* 說出目前狀態；手機之後連上或重連時，也會先收到這一句 */
   H.now = { t: 'state', armed: false }; H.say = m => { H.now = m; H.send(m); };
+  /* Chrome 第一次用 WebRTC 會把整個畫面凍住約五秒。先在隔離的框架（另一個程序）裡用一次，主畫面就不會卡。這一步不連網路 */
+  let warm = null;
+  H.warm = () => warm || (warm = new Promise(ok => {
+    if (!H.web() || !window.RTCPeerConnection) return ok(); const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.hidden = true;
+    const end = () => { clearTimeout(h); removeEventListener('message', on); f.remove(); ok(); }, on = e => { if (e.source === f.contentWindow) end(); }, h = setTimeout(end, 12000);
+    addEventListener('message', on); f.srcdoc = '<script>try{new RTCPeerConnection().close()}catch(e){}parent.postMessage(1,"*")<\/script>'; document.body.append(f);
+  }));
   H.start = async () => {
     if (peer || !H.web()) return; set('wait');
     if (!H.id) { try { const [i, d] = JSON.parse(sessionStorage.getItem(KEY)); if (d === day()) H.id = i; } catch (e) { /* 第一次 */ } if (!H.id) fresh(); }
     const mine = peer = {}; // 佔位，免得重複啟動
+    await H.warm(); if (peer !== mine) return;
     try { await script('vendor/peerjs.min.js'); } catch (e) { if (peer === mine) { peer = null; set('fail', '連線元件載入失敗，請檢查網路。'); } return; }
     if (peer === mine) open();
   };

@@ -92,5 +92,6 @@ window.Arsenal = (function () {
     float(n, 'dmg big' + (h.s >= 0.9 ? ' god' : ''), x, y); float(`${h.w.name}・${A.grade(h.s)} ${Math.round(h.s * 100)}%`, 'f-grade', x, y + w * 0.24, 1900);
     W.send({ t: 'result', sim: h.s, dmg: n }); await wait(900);
   }
+  setTimeout(W.warm, 1200); // 等首頁畫完再暖身
   return { choose, show, pair };
 })();
