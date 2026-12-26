@@ -10,7 +10,7 @@ window.Arsenal = (function () {
   async function strip(e) {
     if (!e) return; if (!W.web()) { e.innerHTML = '<p>手機體感要用網頁版。這裡可以用滑鼠、觸控筆或手指畫。</p>'; return; }
     const s = W.state, code = s === 'ready' || s === 'wait' ? W.id : ''; e.classList.toggle('on', s === 'on');
-    e.innerHTML = `<div class="qr"></div><p><b>${LINK[s] || ''}</b>${W.note ? `<br>${esc(W.note)}` : ''}<br><span class="label">${s === 'on' ? '按住手機畫面，揮出圖形，再放開。握緊手機，和旁邊隔一個手臂。' : '手機和電腦連同一個 Wi-Fi 最穩。沒有手機，直接在畫板上畫。'}</span></p>${s === 'on' ? '<button class="btn box small" data-v="renew">換一支手機</button>' : ''}`;
+    e.innerHTML = `<div class="qr"></div><p><b>${LINK[s] || ''}</b>${W.note ? `<br>${esc(W.note)}` : ''}<br><span class="label">${s === 'on' ? '點一下手機，舉好停一下，看到「揮！」就畫，畫完自動停。握緊手機，和旁邊隔一個手臂。' : '手機和電腦連同一個 Wi-Fi 最穩。沒有手機，直接在畫板上畫。'}</span></p>${s === 'on' ? '<button class="btn box small" data-v="renew">換一支手機</button>' : ''}`;
     if (code && window.crypto) { qrFor = code; try { const svg = await W.qr(), q = e.querySelector('.qr'); if (q && qrFor === W.id && W.state !== 'on') q.innerHTML = svg; } catch (x) { console.warn(x); } }
   }
   /* 上課前先接好手機 */
