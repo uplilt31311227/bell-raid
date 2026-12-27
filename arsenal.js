@@ -2,13 +2,13 @@
 window.Arsenal = (function () {
   'use strict';
   const A = window.Arms, R = window.Rules, W = window.WandLink.host, S = window.Sound;
-  const { $, ART, rnd, wait, esc, cut, boss, pt, toast, float, banner, ask, calm, digits, center } = window.UI;
+  const { I, N, X, tip } = window.Icons, { $, ART, rnd, wait, esc, cut, boss, pt, toast, float, banner, ask, calm, digits, center } = window.UI;
 
   /* ---------- 手機連線的說明列 ---------- */
   const LINK = { off: '', wait: '正在準備配對…', ready: '手機掃描，就能用揮的', on: '手機已連上', fail: '' };
   let qrFor = '';
   async function strip(e) {
-    if (!e) return; if (!W.web()) { e.innerHTML = '<p>手機體感要用網頁版。這裡可以用滑鼠、觸控筆或手指畫。</p>'; return; }
+    if (!e) return; if (!W.web()) { e.innerHTML = `<p ${tip('手機體感要用網頁版', '這裡可以用滑鼠、觸控筆或手指畫', 1)}>${X('phone')}${N('hand')}</p>`; return; }
     const s = W.state, code = s === 'ready' || s === 'wait' ? W.id : ''; e.classList.toggle('on', s === 'on');
     e.innerHTML = `<div class="qr"></div><p><b>${LINK[s] || ''}</b>${W.note ? `<br>${esc(W.note)}` : ''}<br><span class="label">${s === 'on' ? '點一下手機。停穩，圓圈變綠就揮；畫完停住，自動定格。握緊手機，和旁邊隔一個手臂。' : '手機和電腦連同一個 Wi-Fi 最穩。沒有手機，直接在畫板上畫。'}</span></p>${s === 'on' ? '<button class="btn box small" data-v="renew">換一支手機</button>' : ''}`;
     if (code && window.crypto) { qrFor = code; try { const svg = await W.qr(), q = e.querySelector('.qr'); if (q && qrFor === W.id && W.state !== 'on') q.innerHTML = svg; } catch (x) { console.warn(x); } }
@@ -28,9 +28,9 @@ window.Arsenal = (function () {
   /* 上課前先接好手機 */
   async function pair() {
     W.start(); const old = W.on; let pad = null, w = A.LIST[0]; W.say({ t: 'state', armed: false });
-    await ask(`<div class="panel" style="--w:56em"><h2>體感手機</h2><p class="lead">魔王快倒下時，用手機揮出最後一擊。一支手機就夠，接好可以先練習。</p><div class="pair"><div class="f-pad"><div class="pad box"><canvas></canvas><div class="sc"></div></div><p class="cue" id="fc"></p></div><div class="lk" id="lk"></div></div><div class="row center" style="margin-top:1.2em"><button class="btn box main" data-v="">完成</button></div></div>`, {
+    await ask(`<div class="panel" style="--w:56em"><h2>體感手機</h2><div class="pair"><div class="f-pad"><div class="pad box"><canvas></canvas><div class="sc"></div></div><p class="cue" id="fc"></p></div><div class="lk" id="lk"></div></div><div class="row center" style="margin-top:1.2em"><button class="btn box main" data-v="">完成</button></div></div>`, {
       esc: true,
-      ready: () => { const sc = $('#modal .sc'), cue = $('#fc'), rest = () => { f.idle(); cue.textContent = `${w.figure}：${w.tip}`; }; pad = A.Pad($('#modal canvas')); const f = feel(pad, cue, () => w.id); pad.set(w); rest(); strip($('#lk'));
+      ready: () => { const sc = $('#modal .sc'), cue = $('#fc'), rest = () => { f.idle(); cue.textContent = `${w.figure}`; }; pad = A.Pad($('#modal canvas')); const f = feel(pad, cue, () => w.id); pad.set(w); rest(); strip($('#lk'));
         W.on = m => {
           if (m.t === 'link') return strip($('#lk')); if (m.t === 'pick' && A.get(m.w)) { w = A.get(m.w); pad.set(w); sc.innerHTML = ''; return rest(); }
           if (m.t === 'aim' || m.t === 'start') sc.innerHTML = ''; f.on(m); if (m.t === 'cancel' || m.t === 'lost') { pad.clear(); rest(); }
@@ -45,12 +45,12 @@ window.Arsenal = (function () {
   let last = 'sword';
   async function choose(T, o) {
     W.start(); let w = A.get(last), pad = null, busy = false, out = null; const state = () => W.say({ t: 'state', armed: !busy, w: w.id, team: T ? T.id : 0 });
-    await banner('破綻', `牠只剩 ${o.hp} 血。最後一擊！`);
-    await ask(`<div class="panel fin"><h2>最後一擊</h2><p class="lead">${T ? `第 ${T.id} 隊推一個人出手。` : ''}牠還剩 <b class="tag">${o.hp}</b> 血。選武器，畫出它的圖形，越像打得越重。</p>
-      <div class="f-cols"><div class="armory">${A.LIST.map(x => `<button class="arm box" data-v="${x.id}" style="--rc:${x.col}"><div class="art" style="${cut(ART['w_' + x.id])}"></div><h4>${x.name}</h4>${A.icon(x)}<p>最多 <b>${Math.round(o.max * R.CFG.finHit * x.power)}</b> 點</p><p class="lv" aria-label="難度 ${x.level}">${'●'.repeat(x.level)}${'○'.repeat(6 - x.level)}</p><p class="best">${o.best[x.id] ? `最佳 ${o.best[x.id]}%` : '還沒用過'}</p></button>`).join('')}</div>
-      <div class="f-pad"><div class="pad box"><canvas></canvas><div class="sc"></div></div><p class="cue" id="fc"></p><div class="f-foot"><div class="lk" id="lk"></div><button class="btn box small" data-v="plain">不畫，直接用短劍</button></div></div></div></div>`, {
+    if (!o.first) await banner('最後一擊', N('heart', o.hp), 1);
+    await ask(`<div class="panel fin"><h2>最後一擊</h2><p class="lead"><span ${tip('最後一擊', '推一個人出手。選武器，畫出圖形，越像打得越重', 1)}>${T ? N('talk', T.id + ' 隊') : ''}　${N('skull')}${N('heart', o.hp)}</span></p>
+      <div class="f-cols"><div class="armory">${A.LIST.map(x => `<button class="arm box" data-v="${x.id}" style="--rc:${x.col}"><div class="art" style="${cut(ART['w_' + x.id])}"></div><h4>${x.name}</h4>${A.icon(x)}<p>${N('atk', Math.round(o.max * R.CFG.finHit * x.power))}</p><p class="lv" aria-label="難度 ${x.level}">${'●'.repeat(x.level)}${'○'.repeat(6 - x.level)}</p><p class="best">${o.best[x.id] ? N('star', o.best[x.id] + '%') : ''}</p></button>`).join('')}</div>
+      <div class="f-pad"><div class="pad box"><canvas></canvas><div class="sc"></div></div><p class="cue" id="fc"></p><div class="f-foot"><div class="lk" id="lk"></div><button class="btn box small" data-v="plain" ${tip('不畫', '直接用短劍，算七成五像')}>${I('skip')}不畫</button></div></div></div></div>`, {
       ready: (m, done) => {
-        const ui = () => { m.querySelectorAll('.arm').forEach(b => { b.classList.toggle('on', b.dataset.v === w.id); b.setAttribute('aria-pressed', b.dataset.v === w.id); }); $('#fc').textContent = `${w.figure}：${w.tip}`; };
+        const ui = () => { m.querySelectorAll('.arm').forEach(b => { b.classList.toggle('on', b.dataset.v === w.id); b.setAttribute('aria-pressed', b.dataset.v === w.id); }); $('#fc').textContent = `${w.figure}`; };
         const end = (pts, s) => {
           if (busy) return; busy = true; W.now = { t: 'state', armed: false }; s = s == null ? A.similarity(pts, w.id) : s; out = { w, s, pts }; last = w.id;
           m.querySelector('.sc').innerHTML = `<b>${Math.round(s * 100)}%</b><span>${A.grade(s)}</span>`; m.querySelector('.fin').classList.add('done'); closing(w.id, s); setTimeout(() => done('ok'), 1300);

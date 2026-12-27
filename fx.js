@@ -2,7 +2,13 @@
 (function () {
   'use strict';
   const VS = 'attribute vec2 p;varying vec2 u;void main(){u=p*.5+.5;u.y=1.-u.y;gl_Position=vec4(p,0.,1.);}';
-  const FS = `precision mediump float;varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell;uniform vec3 tint;
+  const FS = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,kind;uniform vec3 tint;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
   void main(){
@@ -10,6 +16,12 @@
     vec2 q=(u-.5)*1.12+.5;
     float br=sin(t*1.5)*.012;                              // 呼吸：腳不動，上半身起伏
     q.y+=(1.-u.y)*br;q.x+=sin(t*.9+u.y*2.5)*.007*(1.-u.y);
+    // 剩兩成血的姿勢。kind 0：蜷縮發抖；1：往一邊垂倒；2：一條一條剝落
+    if(brink>.001){
+      if(kind<.5){q.y=1.-(1.-q.y)/(1.-.15*brink);q.x=.5+(q.x-.5)/(1.+.04*brink);q.x+=sin(t*34.)*.0025*brink;}
+      else if(kind<1.5){float up=1.-u.y;q.x+=up*up*(.15+.018*sin(t*1.1))*brink;q.y-=up*.06*brink;}
+      else{float s=floor(u.y*15.),r=h(vec2(s,floor(t*1.6)));q.x+=(r-.5)*.09*step(.55,r)*brink;}
+    }
     vec2 w=vec2(n(u*16.+k*7.3),n(u*16.+31.+k*5.1))-.5;
     q+=w*(.007+rage*.006+hurt*.05);
     q.x+=sin(u.y*40.+t*60.)*hurt*.018;
@@ -23,16 +35,23 @@
     vec3 c=mix(vec3(1.),tint,.34+.3*sin(t*1.2+u.y*3.)*.3);
     c=mix(c,vec3(1.,.45,.36),rage*.45*(.6+.4*sin(t*4.)));
     c=mix(c,vec3(1.),hurt);
+    vec3 lit=vec3(0.);
+    if(brink>.001){
+      if(kind>1.5)c=mix(c,vec3(.78),.75*brink);
+      vec2 o=vec2(.018,0.);float m=(texture2D(tex,q+o).r+texture2D(tex,q-o).r+texture2D(tex,q+o.yx).r+texture2D(tex,q-o.yx).r)*.25*inb; // 只裂在身上
+      float g=abs(n(q*6.+11.)+(n(q*23.+4.)-.5)*.3-.5);           // 發光的裂痕：破綻
+      lit=((1.-smoothstep(0.,.035,g))*vec3(1.,.86,.5)+(1.-smoothstep(0.,.13,g))*vec3(.5,.3,.05))*smoothstep(.06,.3,m)*brink*(.75+.25*sin(t*3.2))*(1.-gone);
+    }
     float s=shell*smoothstep(.03,.0,abs(fract((u.x+u.y)*6.+t*.08)-.5)*.5)*l;
     c+=s*vec3(.3,.55,.7);
     float body=smoothstep(.5,.2,distance(u,vec2(.5,.54)))*.72*(1.-gone);
     float a=clamp(l+body*(1.-l),0.,1.);
-    gl_FragColor=vec4(c*l,a);
+    gl_FragColor=vec4(c*l+lit,max(a,lit.r));
   }`;
 
   function Boss(canvas) {
     const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
-    const S = { hurt: 0, gone: 0, rage: 0, shell: 0, tint: [1, 1, 1], ready: false, goneTo: 0 };
+    const S = { hurt: 0, gone: 0, rage: 0, shell: 0, tint: [1, 1, 1], ready: false, goneTo: 0, brink: 0, brinkTo: 0, kind: 0 };
     let U = {}, img = null;
     if (gl) {
       const sh = (ty, s) => { const o = gl.createShader(ty); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
@@ -40,7 +59,7 @@
         const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
         gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
         const a = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-        ['t', 'hurt', 'gone', 'rage', 'shell', 'tint'].forEach(k => { U[k] = gl.getUniformLocation(pr, k); });
+        ['t', 'hurt', 'gone', 'rage', 'shell', 'brink', 'kind', 'tint'].forEach(k => { U[k] = gl.getUniformLocation(pr, k); });
       };
       const upload = () => {
         gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
@@ -50,20 +69,20 @@
       setup();
       canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); S.ready = false; });
       canvas.addEventListener('webglcontextrestored', () => { setup(); if (img) upload(); });
-      S.load = (src, tint, appear) => { S.ready = false; S.gone = appear ? 1 : 0; S.goneTo = 0; S.hurt = S.rage = 0; S.tint = [1, 3, 5].map(i => parseInt(tint.substr(i, 2), 16) / 255); const im = new Image(); im.onload = () => { img = im; upload(); }; im.src = src; };
+      S.load = (src, tint, appear) => { S.ready = false; S.gone = appear ? 1 : 0; S.goneTo = 0; S.hurt = S.rage = S.brink = S.brinkTo = 0; S.tint = [1, 3, 5].map(i => parseInt(tint.substr(i, 2), 16) / 255); const im = new Image(); im.onload = () => { img = im; upload(); }; im.src = src; };
       S.draw = (t, dt) => {
-        S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * (S.goneTo < S.gone ? 2.4 : 1.1)); if (S.gone < 0.004 && !S.goneTo) S.gone = 0;
+        S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * (S.goneTo < S.gone ? 2.4 : 1.1)); if (S.gone < 0.004 && !S.goneTo) S.gone = 0; S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2);
         const px = Math.min(1000, Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio || 1)));
         if (canvas.width !== px && px) { canvas.width = canvas.height = px; gl.viewport(0, 0, px, px); }
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         if (!S.ready) return;
-        ['hurt', 'gone', 'rage', 'shell'].forEach(k => gl.uniform1f(U[k], S[k]));
+        ['hurt', 'gone', 'rage', 'shell', 'brink', 'kind'].forEach(k => gl.uniform1f(U[k], S[k]));
         gl.uniform1f(U.t, t % 600); gl.uniform3fv(U.tint, S.tint); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       };
     } else { // 沒有 WebGL 就直接貼圖
       const c = canvas.getContext('2d');
-      S.load = (src, tint) => { img = new Image(); img.src = src; S.gone = S.goneTo = 0; canvas.width = canvas.height = 700; };
-      S.draw = (t, dt) => { S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * 1.1); c.clearRect(0, 0, 700, 700); if (!img || !img.complete) return; c.globalAlpha = 1 - S.gone; c.globalCompositeOperation = 'source-over'; c.drawImage(img, S.hurt * 20 * Math.sin(t * 60), 0, 700, 700); };
+      S.load = (src, tint) => { img = new Image(); img.src = src; S.gone = S.goneTo = S.brink = S.brinkTo = 0; canvas.width = canvas.height = 700; };
+      S.draw = (t, dt) => { S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * 1.1); S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2); c.clearRect(0, 0, 700, 700); if (!img || !img.complete) return; c.globalAlpha = 1 - S.gone; c.globalCompositeOperation = 'source-over'; c.drawImage(img, S.hurt * 20 * Math.sin(t * 60), S.brink * 90, 700, 700 - S.brink * 90); };
     }
     return S;
   }

@@ -15,9 +15,9 @@ window.UI = (function () {
   let last = performance.now();
   (function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!$('#stage').classList.contains('off')) boss.draw(now / 1000, dt); pt.draw(dt, $('#modal').classList.contains('show')); requestAnimationFrame(loop); })(last);
 
-  function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('show'), 2600); }
+  function toast(t, html) { const e = $('#toast'); html ? e.innerHTML = t : e.textContent = t; e.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('show'), 2600); }
   const float = (html, cls, x, y, ms) => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; if (x != null) { e.style.left = x + 'px'; e.style.top = y + 'px'; } $('#floats').append(e); setTimeout(() => e.remove(), ms || 1400); };
-  const banner = async (t, sub) => { float(esc(t) + (sub ? `<small>${esc(sub)}</small>` : ''), 'banner', null, null, 1750); await wait(1450); };
+  const banner = async (t, sub, html) => { float(esc(t) + (sub ? `<small>${html ? sub : esc(sub)}</small>` : ''), 'banner', null, null, 1750); await wait(1450); };
 
   /* 對話框：按下有 data-v 的按鈕就回傳它的值。 */
   function ask(html, o) {
@@ -48,9 +48,10 @@ window.UI = (function () {
   setTimeout(() => document.body.append(warm), 400);
   const sure = (t, sub, yes) => ask(`<div class="panel" style="--w:34em"><h2>${esc(t)}</h2><p class="lead">${esc(sub)}</p><div class="row center"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="1">${esc(yes)}</button></div></div>`, { esc: true });
 
+  /* o.fx：牌面要寫的效果，沒給就寫課堂版的倍率 */
   function cardHTML(c, o) {
-    o = o || {}; const d = R.CARDS[c.id], st = { owed: '待補答', used: '本堂用過', sealed: '封印中' }[c.state];
-    return `<${o.tag || 'button'} class="card ${d.rar} ${o.cls || ''}" ${o.v != null ? `data-v="${o.v}"` : ''}><span class="lv">${c.lv > 1 ? '+' + (c.lv - 1) : ''}</span><span class="rr">${R.RAR[d.rar]}</span><div class="art" style="${cut(ART[c.id])}"></div><h4>${d.name}</h4><p>${o.ward && d.ward || ''}${d.text}</p>${st && !o.plain ? `<span class="st">${st}</span>` : ''}</${o.tag || 'button'}>`;
+    o = o || {}; const d = R.CARDS[c.id], st = { owed: ['q', '待補答'], used: ['no', '本堂用過'], sealed: ['lock', '封印到下一堂'] }[c.state], IC = window.Icons;
+    return `<${o.tag || 'button'} class="card ${d.rar} ${o.cls || ''}" ${o.v != null ? `data-v="${o.v}"` : ''} ${IC.tip(`${d.name}（${R.RAR[d.rar]}）`, (o.ward && d.ward || '') + d.text + (st && !o.plain ? st[1] + '。' : ''))}><span class="lv">${c.lv > 1 ? '+' + (c.lv - 1) : ''}</span><div class="art" style="${cut(ART[c.id])}"></div><h4>${d.name}</h4><p class="ef">${o.fx || IC.CLASS[c.id](o.ward)}</p>${st && !o.plain ? `<span class="st">${IC.I(st[0])}</span>` : ''}</${o.tag || 'button'}>`;
   }
 
   /* 數字鍵選第幾個。剛換畫面的一瞬間不收，免得連按。 */
@@ -70,7 +71,7 @@ window.UI = (function () {
           if (++n >= lines.length) return true;
           const [who, line] = lines[n], f = face(who), T = tm[(first + n) % (tm.length || 1)];
           if (f !== pic) { pic = f; const p = q('.s-pic').cloneNode(); p.style.cssText = f ? cut(ART[f] || ART['b' + o.key]) : ''; q('.s-pic').replaceWith(p); }
-          q('.s-who b').textContent = who; q('.s-who span').textContent = T ? `第 ${T.id} 隊一起唸` : ''; q('.s-box').classList.toggle('told', !who);
+          q('.s-who b').textContent = who; q('.s-who span').innerHTML = T ? window.Icons.N('talk', T.id + ' 隊') : ''; q('.s-box').classList.toggle('told', !who);
           text.className = 's-text'; text.innerHTML = [...line].map((c, i) => `<i style="animation-delay:${i * 38}ms">${esc(c)}</i>`).join(''); t = performance.now() + line.length * 38 + 150;
           if (o.word && n === lines.length - 1) { q('.s-word').classList.add('show'); S.sfx('reveal', 'rare'); } else S.sfx('chalk');
           if (n === lines.length - 1) q('.s-nav .main').textContent = '好'; return false;

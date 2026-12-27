@@ -3,6 +3,7 @@
   'use strict';
   const R = window.Rules, L = window.LESSONS, RAW = window.ART || {}, STORY = window.STORY || {}, S = window.Sound;
   const GC = window.Classroom, AR = window.Arsenal;
+  const { I, N, X, tip, row, live, MISSION: MI, INTENT: IN } = window.Icons;
   const { $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, calm, sure, cardHTML, digits, center, blow, shut } = window.UI;
   const scene = (lines, o) => UI.scene(lines, { ...o, readers: K() ? teams() : [] }); // 每一句由一隊唸
 
@@ -67,19 +68,19 @@
   function title() {
     newDay(); B = null; S.music('title'); pt.setAmbient('dust'); $('#stage').classList.add('off'); $('#bg').style.cssText = cut(ART.bg10) + ';opacity:.35';
     const k = K();
-    $('#screen').innerHTML = `<main class="title"><div class="row" style="justify-content:space-between;align-items:end"><div><h1>鐘響討伐</h1><p class="sub">全班一起，把遺忘的字打回來。</p></div>
-      <div class="row"><button class="btn box" data-a="class">${k ? '班級 ' + esc(save.cur) + '（' + seats().filter(s => !s.out).length + ' 人）' : '建立班級'}</button>${k && (k.pend || present().some(s => s.tickets)) ? '<button class="btn box main" data-a="open">全班開卡</button>' : ''}<button class="btn box" data-a="deck" ${k ? '' : 'disabled'}>牌組與抽卡</button><button class="btn box" data-a="story" ${k && k.story ? '' : 'disabled'}>故事</button><button class="btn box" data-a="home" ${k ? '' : 'disabled'}>回家任務</button><button class="btn box" data-a="group" ${k ? '' : 'disabled'}>分組</button><button class="btn box" data-a="seat" ${k ? '' : 'disabled'}>座位設定</button><button class="btn box" data-a="opt">設定</button></div></div>
-      <div class="lessons">${L.map((l, i) => { const bt = k && k.battles[l.id], c = k && k.cleared[l.id]; return `<button class="lesson box" data-a="go" data-i="${i}"><div class="pic" style="${cut(c && ART['s_' + l.key] || ART['b' + l.key])}"></div><h2>${l.boss}</h2><p>${l.epithet}</p><p>${l.key}〈${l.title}〉</p><p>${c ? `<span class="tag">已討伐 ${c} 次${STORY[l.key] ? '・' + STORY[l.key].word : ''}</span>` : bt ? `<span class="tag">${bt.b.lost ? '書頁被吞光了，可以再挑戰' : bt.ended || bt.day !== today() ? '帶傷逃走，下一堂接著打' : `打到一半，剩 ${bt.b.hp} 血`}</span>` : '尚未討伐'}</p>${bt ? `<div class="hp"><i style="width:${100 * bt.b.hp / bt.b.max}%"></i></div>` : ''}</button>`; }).join('')}</div>
-      <p class="label">選一課開始。只記座號，不記姓名；資料存在這台電腦。</p></main>`;
+    $('#screen').innerHTML = `<main class="title"><div class="row" style="justify-content:space-between;align-items:end"><div><h1>鐘響討伐</h1></div>
+      <div class="row"><button class="btn box" data-a="class">${k ? I('all') + esc(save.cur) + '（' + seats().filter(s => !s.out).length + ' 人）' : I('all') + '建立班級'}</button>${k && (k.pend || present().some(s => s.tickets)) ? '<button class="btn box main" data-a="open">' + I('ticket') + '全班開卡</button>' : ''}<button class="btn box" data-a="deck" ${k ? '' : 'disabled'}>${I('card')}牌組</button><button class="btn box" data-a="story" ${k && k.story ? '' : 'disabled'}>${I('book')}故事</button><button class="btn box" data-a="home" ${k ? '' : 'disabled'}>${I('home')}回家</button><button class="btn box" data-a="group" ${k ? '' : 'disabled'}>${I('swap')}分組</button><button class="btn box" data-a="seat" ${k ? '' : 'disabled'}>${I('seat')}座位</button><button class="btn box" data-a="opt">${I('gear')}設定</button></div></div>
+      <div class="lessons">${L.map((l, i) => { const bt = k && k.battles[l.id], c = k && k.cleared[l.id]; return `<button class="lesson box" data-a="go" data-i="${i}"><div class="pic" style="${cut(c && ART['s_' + l.key] || ART['b' + l.key])}"></div><h2>${l.boss}</h2><p>${l.key}〈${l.title}〉</p><p class="st-row">${c ? `<span class="tag" ${tip('已討伐', c + ' 次', 1)}>${N('star', '×' + c)}${STORY[l.key] ? STORY[l.key].word : ''}</span>` : bt ? `<span class="tag" ${tip(...(bt.b.lost ? ['上次書頁被吞光', '可以再挑戰'] : bt.ended || bt.day !== today() ? ['帶傷逃走', '下一堂接著打'] : ['打到一半', '點進去接著打']), 1)}>${bt.b.lost ? N('undo') : ''}${N('heart', bt.b.hp)}</span>` : ''}</p>${bt ? `<div class="hp"><i style="width:${100 * bt.b.hp / bt.b.max}%"></i></div>` : ''}</button>`; }).join('')}</div>
+      <p class="label">只記座號，不記姓名。資料存在這台電腦。</p></main>`;
   }
 
   async function classForm(must) {
     const names = Object.keys(save.classes), k = K();
-    const v = await ask(`<div class="panel" style="--w:44em"><h2>班級</h2><p class="lead">用代號就好，不要輸入姓名。</p><div class="form">
+    const v = await ask(`<div class="panel" style="--w:44em"><h2>班級</h2><div class="form">
       ${names.length ? `<div class="row">${names.map(n => `<button class="btn box small ${n === save.cur ? 'on' : ''}" data-v="use:${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
-      <div class="cols"><label class="field">班級代號<input id="cn" maxlength="8" value="${esc(save.cur || '甲')}"></label><label class="field">人數<input id="cs" type="number" min="2" max="60" value="${k ? k.size : 28}"></label></div>
-      <div class="cols"><label class="field">分幾隊（分好後可用「分組」拖曳調整）<input id="ct" type="number" min="2" max="9" value="${k ? k.teams : 6}"></label><label class="field">一場打幾題（約 1 題 1 分多鐘）<input id="cq" type="number" min="4" max="40" value="${k ? k.questions : 12}"></label></div>
-      <p class="label">代號相同會更新該班設定；輸入新代號會建立新班級。</p></div>
+      <div class="cols"><label class="field">班級代號（不要用姓名）<input id="cn" maxlength="8" value="${esc(save.cur || '甲')}"></label><label class="field">人數<input id="cs" type="number" min="2" max="60" value="${k ? k.size : 28}"></label></div>
+      <div class="cols"><label class="field">幾隊<input id="ct" type="number" min="2" max="9" value="${k ? k.teams : 6}"></label><label class="field">一場幾題<input id="cq" type="number" min="4" max="40" value="${k ? k.questions : 12}"></label></div>
+      </div>
       <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="gc">從 Google Classroom 匯入</button><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">儲存</button></div></div>`,
       { esc: true, on: (v, b) => { if (v !== 'save') return; const n = $('#cn').value.trim(), z = +$('#cs').value, q = +$('#cq').value, g = +$('#ct').value; if (!n || !(z >= 2 && z <= 60) || !(q >= 4 && q <= 40) || !(g >= 2 && g <= 9 && g <= z)) { toast('請填代號；人數 2–60，隊數 2–9（不能比人數多），題數 4–40'); return false; } setClass(n, z, q, g); } });
     if (v === 'gc') { const ok = await classroomImport(); if (!must) title(); return ok; }
@@ -150,7 +151,7 @@
   /* 分組：拖座號到別隊；也可以先點座號，再點隊伍（或按隊號）。 */
   async function groups() {
     const k = K(), all = seats().filter(s => !s.out), even = R.evenTeams(all, k.teams), chip = s => `<button class="chip ${s.absent ? 'dim' : ''}" data-no="${s.no}">${s.no}</button>`;
-    const v = await ask(`<div class="panel" style="--w:84em"><h2>分組</h2><p class="lead">把座號拖到別隊。也可以先點座號，再點隊伍。</p><div class="groups">${Array.from({ length: k.teams }, (_, i) => `<div class="group box" data-t="${i + 1}"><h3>第 ${i + 1} 隊<small></small></h3><div class="chips">${all.filter(s => R.teamFor(s, even, k.teams) === i + 1).map(chip).join('')}</div></div>`).join('')}</div>
+    const v = await ask(`<div class="panel" style="--w:84em"><h2>分組</h2><p class="lead">${I('hand')} 拖座號，或點座號再點隊伍</p><div class="groups">${Array.from({ length: k.teams }, (_, i) => `<div class="group box" data-t="${i + 1}"><h3>第 ${i + 1} 隊<small></small></h3><div class="chips">${all.filter(s => R.teamFor(s, even, k.teams) === i + 1).map(chip).join('')}</div></div>`).join('')}</div>
       <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="even">照座號平均分</button><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">儲存</button></div></div>`, {
       esc: true,
       ready: m => {
@@ -219,9 +220,9 @@
   const tell = id => { if (save.story === false) return; (K().story || (K().story = {}))[id] = 1; store(); };
   /* 開場的二選一：兩邊都有好處，沒有選錯這回事。 */
   async function choose(sy, key) {
-    const p = sy.pick, v = await ask(`<div class="panel" style="--w:58em"><h2>${esc(p.q)}</h2><p class="lead">全班舉手決定。兩個都可以，選了就一起做。</p><div class="cols pick"><button class="bet box" data-v="a"><h3>${esc(p.a[0])}</h3><p>每一隊蓄力兩格</p></button><button class="bet box" data-v="b"><h3>${esc(p.b[0])}</h3><p>魔王先少 5% 血量</p></button></div></div>`, { ready: m => digits(m, '.bet') });
+    const p = sy.pick, v = await ask(`<div class="panel" style="--w:58em"><h2>${esc(p.q)}</h2><p class="lead">${N('hand')}</p><div class="cols pick"><button class="bet box" data-v="a"><h3>${esc(p.a[0])}</h3><p class="ef" ${tip('蓄力', '每一隊蓄力兩格，下次上場打得更重')}>${row(N('all'), N('bolt', '+2'))}</p></button><button class="bet box" data-v="b"><h3>${esc(p.b[0])}</h3><p class="ef" ${tip('先攻', '魔王先少 5% 血量')}>${row(N('skull'), N('heart', '−5%'))}</p></button></div></div>`, { ready: m => digits(m, '.bet') });
     await scene([p[v].slice(1)], { key, name: sy.name }); tell(key + 'open');
-    if (v === 'a') { R.applyMission(bt(), 'charge'); store(); battleUI(); toast('每一隊蓄力兩格'); } else await strike(R.applyMission(bt(), 'strike'), 0.6);
+    if (v === 'a') { R.applyMission(bt(), 'charge'); store(); battleUI(); toast(row(N('all'), N('bolt', '+2')), 1); } else await strike(R.applyMission(bt(), 'strike'), 0.6);
     store();
   }
   /* 血量降到三分之二、三分之一時，魔王想起一段往事。 */
@@ -253,7 +254,7 @@
     // 失敗後還沒搶完就離開，回來先接著搶
     if (s && s.claw) {
       B = s; cur = l; undo = null;
-      if (await ask(`<div class="panel" style="--w:42em"><h2>先搶回戰果？</h2><p class="lead">上次失敗，牠補回了 ${s.claw.dealt} 點血。還有 ${s.claw.n} 題可以搶，每答對一題搶回三分之一。</p><div class="row center"><button class="btn box" data-v="">不搶了，直接開戰</button><button class="btn box main" data-v="1">開始搶</button></div></div>`)) await claw(); else { delete s.claw; store(); }
+      if (await ask(`<div class="panel" style="--w:42em"><h2>先搶回戰果？</h2><p class="lead">${N('heart', '+' + s.claw.dealt)}　還有 ${s.claw.n} 題，每對一題 ${N('heart', '−⅓')}</p><div class="row center"><button class="btn box" data-v="">不搶了，直接開戰</button><button class="btn box main" data-v="1">開始搶</button></div></div>`)) await claw(); else { delete s.claw; store(); }
     }
     if (!s || s.day !== day || s.ended) {
       const lost = s && s.b.lost, carry = s && !lost ? s.b.hp : 0, ratio = lost ? s.b.hp / s.b.max : 0;
@@ -282,45 +283,47 @@
       await scene(sy.open, { key: l.key, name: sy.name });
     }
     boss.load(RAW['b' + l.key], l.tint, true); $('#stage').classList.remove('off'); battleUI();
-    busy = true; S.sfx('roar'); FX.shake($('#stage'), 10); await banner(l.boss, B.again && !B.used ? `上次書頁被吞光了${bt().hp < bt().max ? `。你們搶回一些戰果，牠現在 ${bt().hp} 血` : ''}。再來一次。` : bt().hp < bt().max && !B.used ? `上次帶傷逃走，現在 ${bt().hp} 血。這次收拾它。` : l.epithet + '。' + l.lore); if (B.lamps && !B.used && !B.lit) { B.lit = 1; store(); S.sfx('level'); for (let i = 0; i < B.lamps; i++) setTimeout(() => pt.burst(innerWidth * (0.12 + 0.76 * (i + 0.5) / B.lamps), innerHeight * (0.72 + rnd() * 0.08), 16, { kind: 'star', r: 3, v: 130, g: -40, life: 1.4, cols: ['#f2c94c', '#fff6d6'] }), i * 70); await banner(`${B.lamps} 盞燈亮著`, `大家在家練習，每一隊蓄力 +${Math.round(R.lampSteps(B.lamps, k.size) * R.CFG.chargeStep * 100)}%`); }
-    if (fresh) await choose(sy, l.key); if (B.used >= B.plan) return lastCall(); if (bt().vote) await vote(); busy = false; say(R.pick(l.lines, rnd)); battleUI();
+    busy = true; S.sfx('roar'); FX.shake($('#stage'), 10); await banner(l.boss, B.again && !B.used ? N('undo') + N('heart', bt().hp) : bt().hp < bt().max && !B.used ? N('heart', bt().hp) : esc(l.epithet), 1); if (B.lamps && !B.used && !B.lit) { B.lit = 1; store(); S.sfx('level'); for (let i = 0; i < B.lamps; i++) setTimeout(() => pt.burst(innerWidth * (0.12 + 0.76 * (i + 0.5) / B.lamps), innerHeight * (0.72 + rnd() * 0.08), 16, { kind: 'star', r: 3, v: 130, g: -40, life: 1.4, cols: ['#f2c94c', '#fff6d6'] }), i * 70); await banner(`${B.lamps} 盞燈亮著`, N('all') + N('bolt', `+${Math.round(R.lampSteps(B.lamps, k.size) * R.CFG.chargeStep * 100)}%`), 1); }
+    if (fresh) await choose(sy, l.key); if (!bt().brink && R.finReady(bt())) { bt().hp = R.lineOf(bt()); await brink(); } /* 舊存檔可能已經低於兩成 */ if (B.used >= B.plan) return lastCall(); if (bt().vote) await vote(); busy = false; say(R.pick(l.lines, rnd)); battleUI();
   }
   let cur = null;
 
   function battleUI() {
     if (!B) return;
     const b = bt(), tm = teams(); b.noFog = !save.timer;
-    const h = b.hp / b.max, I = b.intent && R.INTENTS[b.intent], left = Math.max(0, B.plan - B.used);
+    const h = b.hp / b.max, left = Math.max(0, B.plan - B.used);
     if (!$('#p-tms')) {
-      $('#screen').innerHTML = `<div class="top"><div><div class="label" id="p-up"></div><div class="tms" id="p-tms"></div></div>
-      <div class="bossbar"><h2>${cur.boss}</h2><div class="hpbar box" style="--h:${h}"><span><i class="lag"></i><i class="now"></i></span><b></b></div><div id="p-in"></div></div>
+      $('#screen').innerHTML = `<div class="top"><div><div class="label" id="p-up" ${tip('上過場的隊', '還沒上場的隊，點名時優先')}></div><div class="tms" id="p-tms"></div></div>
+      <div class="bossbar"><h2 ${tip(cur.boss, `${cur.key}〈${cur.title}〉`)}>${cur.boss}</h2><div class="hpbar box" style="--h:${h}"><span><i class="lag"></i><i class="now"></i>${b.fin ? '<u></u>' : ''}</span><b></b></div><div id="p-in"></div></div>
       <div class="info" id="p-info"></div></div>
-      <div class="say box" id="say"></div>
-      <div class="ward box" id="p-w" hidden><span class="pgs"></span><span class="w-t" id="p-pg"></span><span class="gbar"><i></i><u></u></span><span class="w-t" id="p-g"></span><span class="w-t tag" id="p-st"></span></div>
-      <div class="bottom"><button class="act box main" data-a="hand"><h3>舉手出招</h3><span>自願的小隊上場攻擊</span></button><button class="act box" data-a="call"><h3>點名</h3><span>抽一隊，還沒上場的優先</span></button><button class="act box" data-a="volley"><h3>全班齊答</h3><span>每一隊比手勢，一起打</span></button><button class="act box" data-a="task"><h3>任務點</h3><span>完成任務，翻一張牌</span></button>
-      <div class="side"><button class="btn box small" data-a="menu">選單</button><button class="btn box small" data-a="undo">復原</button></div></div>`;
+      <div class="say box" id="say"></div><div class="omen" id="p-it" hidden></div>
+      <div class="ward box" id="p-w" hidden><span class="w-t" ${tip('書頁', '全班的生命。每三題被吞一次，吞光就輸', 1)}><span class="pgs"></span><b id="p-pg"></b></span><span class="w-t" ${tip('護頁', '每一隊比對手勢都會累積。滿了就擋下全部，過線少掉 1 頁', 1)}>${I('shield')}<span class="gbar"><i></i><u></u></span></span><span class="w-t tag" id="p-st"></span></div>
+      <div class="bottom"><button class="act box main" data-a="hand" ${tip('舉手出招', '自願的小隊上場攻擊')}>${I('atk')}<h3>舉手</h3></button><button class="act box" data-a="call" ${tip('點名', '抽一隊上場，還沒上場的優先')}>${I('dice')}<h3>點名</h3></button><button class="act box" data-a="volley" ${tip('全班齊答', '每一隊比手勢，答對的隊一起打')}>${I('hand')}<h3>齊答</h3></button><button class="act box" data-a="task" ${tip('任務點', '完成一項任務，翻一張牌')}>${I('flag')}<h3>任務</h3></button>
+      <div class="side"><button class="btn box small" data-a="menu" ${tip('選單', '', 1)}>${I('menu')}</button><button class="btn box small" data-a="undo" ${tip('復原', '回到上一步', 1)}>${I('undo')}</button></div></div>`;
     }
     // 只換有變的部分，血條和蓄力條才能從舊值滑到新值
     const set = (id, html) => { const e = $(id); if (e.was !== html) { e.innerHTML = html; e.was = html; } };
-    set('#p-up', `上過場 ${tm.filter(up).length}／${tm.length} 隊`);
+    set('#p-up', N('all', `${tm.filter(up).length}／${tm.length}`));
     set('#p-tms', tm.map(T => `<div class="tm"><b>${T.id}</b><span class="ch"><i></i></span></div>`).join(''));
     document.querySelectorAll('#p-tms .tm').forEach((e, n) => { e.classList.toggle('did', up(tm[n])); e.querySelector('i').style.transform = `scaleX(${st(tm[n]).charge / R.CFG.chargeMax})`; });
-    set('#p-in', I ? `<div class="intent box"><b>${I.name}</b><span>${I.text}</span></div>` : '');
-    set('#p-info', `<div class="label">還剩</div><div class="num">${Math.ceil(left)} 題</div><div class="label opt-l">${cur.key}〈${cur.title}〉</div>${b.shell ? '<div class="tag">硬殼：傷害減四成</div>' : ''}${b.fogLeft ? '<div class="tag">迷霧：時間縮短</div>' : ''}`);
+    // 魔王身上的狀態：只留還有作用的
+    const buff = (k, id, n) => `<span class="buff" ${tip(R.INTENTS[id].name, R.INTENTS[id].text, 1)}>${I(k)}${n ? `<b>${n}</b>` : ''}</span>`;
+    set('#p-in', (b.shell ? buff('shell', 'shell') : '') + (b.fogLeft ? buff('fog', 'fog', b.fogLeft) : '') + (b.intent === 'drain' ? buff('drain', 'drain') : '') + (b.intent === 'ink' ? buff('ink', 'ink', b.inks) : ''));
+    set('#p-info', `<div class="num" ${tip('還剩幾題', '', 1)}>${N('time', Math.ceil(left))}</div>`);
     wardUI(set); $('[data-a=undo]').disabled = !undo;
-    boss.shell = b.shell ? 1 : 0; boss.rage = h < 0.35 ? 1 : 0; S.music('battle', 1 - h);
-    $('.hpbar').style.setProperty('--h', h); rollHp($('.hpbar b'), b.hp, b.max);
+    boss.shell = b.shell ? 1 : 0; boss.rage = h < 0.35 ? 1 : 0; boss.kind = { petal: 1, dust: 2 }[cur.ambient] || 0; boss.brinkTo = b.brink ? 1 : 0; S.music('battle', 1 - h);
+    $('.hpbar').classList.toggle('brink', !!b.brink); $('.hpbar').style.setProperty('--h', h); rollHp($('.hpbar b'), b.hp, b.max);
   }
   /* 書頁列：剩幾頁、護頁到哪裡、照現在會少幾頁。只寫全班，不寫是哪一隊。 */
   function wardUI(set) {
-    const b = bt(), w = $('#p-w'); if (b.breaker && !hero()) { b.breaker = null; b.stance = null; } /* 破招的隊都離開了 */ w.hidden = !b.mode; if (!b.mode) return;
+    const b = bt(), w = $('#p-w'); if (b.breaker && !hero()) { b.breaker = null; b.stance = null; } /* 破招的隊都離開了 */ w.hidden = !b.mode; if (!b.mode) { $('#p-it').hidden = true; return; }
     const M = R.MODES[b.mode], pg = w.querySelector('.pgs'), n = Math.max(0, R.threat(b) - b.block), T = hero();
     if (pg.children.length !== M.pages) pg.innerHTML = '<i></i>'.repeat(M.pages);
     [...pg.children].forEach((e, i) => e.classList.toggle('gone', i >= b.pages));
     w.classList.toggle('risk', b.pages <= 2); w.querySelector('.gbar i').style.transform = `scaleX(${b.broken ? 1 : Math.min(1, R.guardOf(b) / M.full)})`; w.querySelector('.gbar u').style.left = 100 * M.half / M.full + '%';
-    set('#p-pg', `書頁 ${b.pages}／${M.pages}`);
-    set('#p-g', `大招還有 ${Math.max(1, b.wind)} 題，${b.broken ? '已經破招' : n ? `現在會少 ${n} 頁` : '擋得住'}`);
-    set('#p-st', [T ? `第 ${T.id} 隊準備破招` : { def: '守', atk: '攻' }[b.stance], b.block ? `護盾擋 ${b.block} 頁` : ''].filter(Boolean).join('・'));
+    set('#p-pg', b.pages); const e = $('#p-it'), w1 = Math.max(1, b.wind); e.hidden = false; e.classList.toggle('near', b.wind <= 1 && n > 0); e.classList.toggle('safe', !n);
+    set('#p-it', `<span ${tip('大招：吞書頁', `${w1} 題後，${b.broken ? '已經破招，不會少頁' : n ? `照現在會少 ${n} 頁。比對手勢可以護住` : '擋得住'}`, 1)}>${n ? N('eat', n) : N('shield', '')}${N('time', w1, 'lo')}</span>`);
+    set('#p-st', [T ? `<span ${tip('破招', `第 ${T.id} 隊答對就取消大招`, 1)}>${N('burst', T.id)}</span>` : b.stance === 'def' ? `<span ${tip('守', '護頁多三成', 1)}>${N('shield', '+30%')}</span>` : b.stance === 'atk' ? `<span ${tip('攻', `傷害 ×${R.CFG.stance.atk}`, 1)}>${N('atk', '×' + R.CFG.stance.atk)}</span>` : '', b.block ? `<span ${tip('護盾', `擋下 ${b.block} 頁`, 1)}>${N('page', '+' + b.block)}</span>` : ''].join(''));
   }
   const hero = () => { const b = bt(); return b.mode && b.breaker ? teams().find(T => T.id === b.breaker) : null; };
   /* 記下這一題有幾隊答對：累積護頁，也更新這班平常的比例 */
@@ -328,9 +331,9 @@
   /* 每次大招前，全班舉手表決。 */
   async function vote() {
     const b = bt(), T = teams().find(x => x.id === b.cand) || R.callTeam(b, teams(), rnd); if (T) { b.cand = T.id; store(); } // 復原或重新整理，指定的隊不變
-    const C = R.CFG.stance, first = !K().voted, pc = x => `傷害 ×${x}`;
-    const v = await ask(`<div class="panel vote"><h2>牠要吞書頁了，怎麼辦？</h2><p class="lead">${first ? `還有 ${b.wind} 題。每一隊比對手勢都能護住書頁；護不住就少 1–2 頁，全部被吞掉就輸了。<br>` : ''}全班舉手，選最多人的。</p><div class="bets"><button class="bet box" data-v="def"><h3>守</h3><p>護頁多三成<br>${pc(C.def)}</p></button><button class="bet box" data-v="atk"><h3>攻</h3><p>${pc(C.atk)}<br>沒擋住就多少 1 頁</p></button><button class="bet box" data-v="break" ${T ? '' : 'disabled'}><h3>破招</h3><p>${T ? `第 ${T.id} 隊上場，答對就取消大招` : '沒有人出席'}<br>${pc(C.break)}</p></button></div>
-      <div class="row center">${undo ? '<button class="btn box small" data-v="u">上一步按錯了，復原</button>' : ''}<button class="btn box small" data-v="none">不表決，照常打</button></div></div>`, { ready: m => { S.sfx('charge'); digits(m, '.bet'); } });
+    const C = R.CFG.stance, first = !K().voted, pc = x => N('atk', '×' + x, x < 1 ? 'lo' : ''), n = Math.max(0, R.threat({ ...b, stance: null }) - b.block);
+    const v = await ask(`<div class="panel vote"><h2>牠要吞書頁了</h2><p class="lead"><span ${tip('大招', `${b.wind} 題後吞頁。比對手勢可以護住`, 1)}>${N('time', b.wind)}${N('eat', n)}</span>${first ? '<br>書頁全部被吞掉就輸了。比對手勢能護住。' : ''}</p><div class="bets"><button class="bet box" data-v="def" ${tip('守', `護頁多三成，傷害 ×${C.def}`)}>${I('shield')}<h3>守</h3><p class="ef">${row(N('shield', '+30%'), pc(C.def))}</p></button><button class="bet box" data-v="atk" ${tip('攻', `傷害 ×${C.atk}，沒擋住就多少 1 頁`)}>${I('atk')}<h3>攻</h3><p class="ef">${row(pc(C.atk), N('page', '−1', 'lo'))}</p></button><button class="bet box" data-v="break" ${T ? '' : 'disabled'} ${tip('破招', T ? `第 ${T.id} 隊上場，答對就取消大招。傷害 ×${C.break}` : '沒有人出席')}>${I('burst')}<h3>破招${T ? `　${T.id} 隊` : ''}</h3><p class="ef">${row(N('ok'), X('eat'), pc(C.break))}</p></button></div>
+      <div class="row center">${undo ? `<button class="btn box small" data-v="u">${I('undo')}復原</button>` : ''}<button class="btn box small" data-v="none" ${tip('照常打', '不選守、攻或破招')}>${I('skip')}都不選</button></div></div>`, { ready: m => { S.sfx('charge'); digits(m, '.bet'); } });
     if (v === 'u') return restore(undo);
     snap(); K().voted = 1; R.setStance(b, v === 'none' ? null : v, T && T.id); store(); battleUI();
     if (v === 'break') return turn(T, false);
@@ -340,13 +343,13 @@
     const b = bt(); S.sfx('roar'); battleUI();
     if (e.loss) { FX.shake($('#app'), 16); document.querySelectorAll('.pgs i').forEach((x, i) => { if (i >= b.pages && i < b.pages + e.loss) { const r = x.getBoundingClientRect(); pt.burst(r.left + r.width / 2, r.top + r.height / 2, 40, { v: 260, g: -80, life: 1.3, cols: ['#f7f7f2', '#d8d4c8'] }); } }); }
     else S.sfx('guard');
-    await banner(e.loss ? '吞字' : e.broken ? '大招取消' : '守住了', e.loss ? `書頁少了 ${e.loss} 張，剩 ${b.pages} 張${e.stop ? `。護盾擋下 ${e.stop} 張` : ''}` : e.broken ? '破招成功，一頁都沒少。' : e.stop ? '護盾替全班擋下來了。' : '全班一起護住了書頁。');
+    await banner(e.loss ? '吞字' : e.broken ? '大招取消' : '守住了', (e.loss ? N('page', '−' + e.loss) : e.broken ? N('burst') : N('shield')) + (e.stop ? N('shield', e.stop) : ''), 1);
   }
   /* 書頁歸零的最後機會，每場一次 */
   async function lastPage() {
-    await banner('最後一頁', '全班一起答。一半以上的隊答對，就能留住一頁。');
+    await banner('最後一頁', N('hand') + '一半以上的隊答對' + N('page', '+1'), 1);
     const all = teams(), qi = nextQ(), { ok } = await question(cur, qi, { volley: true, who: '最後一頁', others: all }); record(qi, ok.length * 2 >= all.length); R.assist(bt(), ok);
-    const kept = R.stand(bt(), ok.length, all.length); battleUI(); S.sfx(kept ? 'level' : 'shell'); await banner(kept ? '留住了' : '沒能留住', kept ? '還有一頁。繼續打。' : `${ok.length} 隊答對，要一半以上才行。`);
+    const kept = R.stand(bt(), ok.length, all.length); battleUI(); S.sfx(kept ? 'level' : 'shell'); await banner(kept ? '留住了' : '沒能留住', N('hand', `${ok.length}／${all.length}`) + (kept ? N('page', 1) : ''), 1);
   }
   function rollHp(e, to, max) {
     const from = e.hp == null || calm ? to : e.hp, t0 = performance.now(); e.hp = to; const id = e.run = {};
@@ -385,11 +388,11 @@
     const q = l.qs[qi], ord = R.shuffle([0, 1, 2, 3], rnd), wrong = ord.filter(x => x !== q.a), cutX = o.clue ? R.pick(wrong, rnd) : -1, others = o.others || [];
     const T = q.t * (o.fog ? 0.6 : 1) * (o.volley ? 1.3 : 1), picked = new Set(); let raf = 0, t0 = performance.now(), tk = t0, warned = false, beat = 99, locked = false, right = false;
     S.sfx('chalk');
-    return ask(`<div class="panel q"><div class="head"><span><b>${esc(o.who)}</b>　${esc(o.sub || '')}${B && l === cur && (B.stuck || []).includes(qi) ? '　<b class="tag">有人在家卡住的題</b>' : ''}</span><span>${o.clue ? '<b class="tag">線索：刪去一個選項</b>' : ''}</span></div><div class="stem box">${esc(q.q)}</div>
+    return ask(`<div class="panel q"><div class="head"><span class="fr"><b>${esc(o.who)}</b>${o.sub || ''}${B && l === cur && (B.stuck || []).includes(qi) ? `<span class="tag" ${tip('有人在家卡住的題', '', 1)}>${N('home')}</span>` : ''}</span><span>${o.clue ? `<span class="tag" ${tip('線索', '刪去一個錯的選項', 1)}>${N('eye')}</span>` : ''}</span></div><div class="stem box">${esc(q.q)}</div>
       <div class="opts">${ord.map((x, n) => `<button class="opt box ${x === cutX ? 'cut' : ''}" data-v="${x}" ${x === cutX || o.volley ? 'disabled' : ''}><b>${n + 1}</b><span>${esc(q.o[x])}</span></button>`).join('')}</div>
-      ${save.timer ? '<div class="timebar"><i></i></div>' : ''}<div id="after">${others.length ? `<p class="cue">${o.volley ? '每一隊' : '其他隊'}討論好，用手指比 1–4，舉著不要換</p>` : ''}<div class="row center" style="margin-top:.4em">${o.volley ? '<button class="btn box main" data-v="show">公布答案</button>' : '<button class="btn box small" data-v="none">沒有作答</button>'}</div></div></div>`, {
+      ${save.timer ? '<div class="timebar"><i></i></div>' : ''}<div id="after">${others.length ? `<p class="cue" ${tip(o.volley ? '每一隊比手勢' : '其他隊比手勢', '討論好，用手指比 1–4，舉著不要換', 1)}>${N(o.volley ? 'all' : 'hand', '1–4')}</p>` : ''}<div class="row center" style="margin-top:.4em">${o.volley ? '<button class="btn box main" data-v="show">公布答案</button>' : '<button class="btn box small" data-v="none">沒有作答</button>'}</div></div></div>`, {
       ready: m => {
-        (function run() { const i = m.querySelector('.timebar i'); if (!i || locked) return; const k = Math.max(0, 1 - (performance.now() - t0) / 1000 / T), s = Math.ceil(k * T); i.style.transform = `scaleX(${k})`; if (s <= 5 && s !== beat && s > 0) { beat = s; S.sfx('clock'); m.querySelector('.timebar').classList.add('low'); } if (k > 0) raf = requestAnimationFrame(run); else { S.sfx('bell'); toast('時間到，請說出答案'); } })();
+        (function run() { const i = m.querySelector('.timebar i'); if (!i || locked) return; const k = Math.max(0, 1 - (performance.now() - t0) / 1000 / T), s = Math.ceil(k * T); i.style.transform = `scaleX(${k})`; if (s <= 5 && s !== beat && s > 0) { beat = s; S.sfx('clock'); m.querySelector('.timebar').classList.add('low'); } if (k > 0) raf = requestAnimationFrame(run); else { S.sfx('bell'); toast('時間到'); } })();
         onkeydown = e => {
           // 按住不放，或畫面剛換就按到的鍵，一律不算
           if (e.repeat || performance.now() - tk < 550) { if (e.key === 'Enter') e.preventDefault(); return; }
@@ -402,7 +405,7 @@
       },
       on: (v, btn) => {
         if (locked) {
-          if (v === 'next') { if (picked.size || !others.length || warned) return true; warned = true; toast('還沒點答對的隊。都沒答對，就再按一次繼續'); return false; }
+          if (v === 'next') { if (picked.size || !others.length || warned) return true; warned = true; toast('都沒答對？再按一次繼續'); return false; }
           const flip = id => { picked.has(id) ? picked.delete(id) : picked.add(id); };
           if (v === 'all') { const full = picked.size === others.length; others.forEach(x => { full ? picked.delete(x.id) : picked.add(x.id); }); } else if (v.startsWith('g:')) flip(+v.slice(2));
           document.querySelectorAll('[data-v^="g:"]').forEach(e => e.classList.toggle('on', picked.has(+e.dataset.v.slice(2)))); return false;
@@ -411,8 +414,8 @@
         document.querySelectorAll('.opt').forEach(e => { e.disabled = true; e.classList.remove('cut'); e.classList.add(+e.dataset.v === q.a ? 'good' : e.dataset.v === v ? 'bad' : 'fade'); });
         S.sfx(o.volley ? 'bell' : right ? 'right' : 'wrong');
         const g = document.querySelector('.opt.good').getBoundingClientRect(); if (right || o.volley) pt.burst(g.left + g.width / 2, g.top + g.height / 2, 40, { cols: ['#a8d694', '#f7f7f2', '#f2c94c'], v: 300, kind: 'star', r: 3 });
-        $('#after').innerHTML = `<div class="note box"><span><strong class="good-t">${right && !o.volley ? '答對了' : esc(answer(q))}</strong>　${esc(q.n)}</span><button class="btn box main" data-v="next">繼續</button></div>` +
-          (others.length ? `<div class="row center gs"><span>哪幾隊答對了？</span>${others.map(x => `<button class="btn box" data-v="g:${x.id}">${x.id}</button>`).join('')}<button class="btn box small" data-v="all">全部</button></div>` : '');
+        $('#after').innerHTML = `<div class="note box"><span><strong class="good-t">${I(right || o.volley ? 'ok' : 'no', right || o.volley ? '' : 'bad-t')}</strong>${esc(q.n)}</span><button class="btn box main" data-v="next">繼續</button></div>` +
+          (others.length ? `<div class="row center gs"><span ${tip('哪幾隊答對了？', '點隊號', 1)}>${N('hand')}${N('ok')}</span>${others.map(x => `<button class="btn box" data-v="g:${x.id}">${x.id}</button>`).join('')}<button class="btn box small" data-v="all">全部</button></div>` : '');
         return false;
       }
     }).then(() => ({ right, ok: others.filter(x => picked.has(x.id)) }));
@@ -420,7 +423,9 @@
 
   /* ---------- 攻擊演出 ---------- */
   async function strike(n, power, col) {
-    if (!n) return; // 剩 1 血時只有武器打得倒，不演空揮
+    if (!n) { // 進了最後一擊，一般攻擊打不動
+      if (R.finReady(bt())) { S.sfx('guard'); boss.hurt = 0.25; toast(X('atk') + N('star', '武器收尾'), 1); await wait(700); } return;
+    }
     await blow(n, power, col, cur.tint);
     battleUI(); await wait(650);
     if (!bt().over) say(R.pick(power > 1 ? cur.hurt : ['再來。', '還沒完。', '下一個是誰？'], rnd));
@@ -428,19 +433,31 @@
   }
   async function healShow(n) { if (n <= 0) return; const [x, y] = center(); S.sfx('heal'); float('+' + n, 'dmg heal', x, y); battleUI(); await wait(800); }
 
-  /* 最後一擊：血量見底後，答對的隊揮一次武器。T：這次出手的隊 */
+  /* 魔王被打到剩兩成血：停住，做牠自己的動作，露出破綻。每場一次，之後維持這個姿勢 */
+  async function brink() {
+    const b = bt(); if (b.brink || !R.finReady(b)) return false;
+    await beats(); // 往事先說完，再演這一段
+    const [name, text, line] = cur.brink || ['破綻', '牠快撐不住了。', '……'], [x, y, w] = center(), cols = ['#f7f7f2', cur.tint, '#f2c94c'];
+    b.brink = 1; store(); boss.hurt = 1; S.sfx('hit', 2); FX.shake($('#app'), 18); await wait(calm ? 200 : 420);
+    battleUI(); S.sfx('charge');
+    for (let i = 0; i < (calm ? 4 : 18); i++) { const a = rnd() * 6.28; setTimeout(() => pt.fly(x + Math.cos(a) * w * 0.9, y + Math.sin(a) * w * 0.7, x, y, cols[i % 3]), i * 45); }
+    await wait(1150); S.sfx('roar'); FX.shake($('#stage'), 16); [0.5, 0.75, 1].forEach((r, i) => setTimeout(() => pt.ring(x, y, w * r, cols[i]), i * 130));
+    pt.burst(x, y, 130, { v: 520, g: cur.ambient === 'drip' ? 700 : 60, life: 1.9, r: cur.ambient === 'petal' ? 8 : 4, kind: cur.ambient === 'petal' ? 'petal' : 'dust', cols: [cur.tint, '#f7f7f2'] });
+    say(line); await banner(name, `${esc(text)}<br>${X('atk')}　${N('ok')}${N('star', '武器收尾')}`, 1); await wait(500); return true;
+  }
+  /* 最後一擊：剩兩成血後，答對的隊揮一次武器。T：這次出手的隊，沒答對就沒有 */
   async function finale(T) {
-    const b = bt(); if (!R.finReady(b)) return; const k = K(), best = k.arms || (k.arms = {});
-    const h = await AR.choose(T, { hp: b.hp, max: b.max, best }), n = R.finHit(b, h.w.power, window.Arms.force(h.s)); if (h.pts !== h.w.shape) best[h.w.id] = Math.max(best[h.w.id] || 0, Math.round(h.s * 100));
-    B.stats.best = Math.max(B.stats.best, n); await AR.show(h, n); battleUI(); if (!b.over) { say(R.pick(cur.hurt, rnd)); toast(`牠還剩 ${b.hp} 血。再答對一題，就能再揮一次`); } await wait(700);
+    const first = await brink(), b = bt(); if (!T || !R.finReady(b)) return; const k = K(), best = k.arms || (k.arms = {});
+    const h = await AR.choose(T, { hp: b.hp, max: b.max, best, first }), n = R.finHit(b, h.w.power, window.Arms.force(h.s)); if (h.pts !== h.w.shape) best[h.w.id] = Math.max(best[h.w.id] || 0, Math.round(h.s * 100));
+    B.stats.best = Math.max(B.stats.best, n); await AR.show(h, n); battleUI(); if (!b.over) { say(R.pick(cur.hurt, rnd)); toast(`${N('heart', b.hp)}${N('ok')}再揮一次`, 1); } await wait(700);
   }
   /* 一次出手結束：推進題數、魔王意圖、勝敗。 */
   async function finish(times, cost, T) {
-    B.used += cost; if (T) await finale(T);
+    B.used += cost; await finale(T);
     for (const e of R.endTurn(bt(), rnd, times, teams().length)) {
       if (e.t === 'page') { await pageHit(e); if (bt().edge) await lastPage(); if (bt().lost) break; }
       if (e.t === 'drain') await healShow(e.n);
-      if (e.t === 'intent') { battleUI(); S.sfx(e.id === 'shell' ? 'shell' : 'roar'); FX.shake($('#stage'), 8); await banner(R.INTENTS[e.id].name, R.INTENTS[e.id].text); }
+      if (e.t === 'intent') { battleUI(); S.sfx(e.id === 'shell' ? 'shell' : 'roar'); FX.shake($('#stage'), 8); await banner(R.INTENTS[e.id].name, IN[e.id](), 1); }
     }
     store(); battleUI();
     if (bt().over) return victory();
@@ -454,7 +471,7 @@
   const range = a => a.reduce((o, n) => { const l = o[o.length - 1]; if (l && l[1] === n - 1) l[1] = n; else o.push([n, n]); return o; }, []).map(([x, y]) => x === y ? x : x + '–' + y).join('、');
   function pickTeam(title, sub, ok) {
     const list = teams().filter(ok), first = list.some(T => !st(T).acts);
-    return ask(`<div class="panel"><h2>${esc(title)}</h2><p class="lead">${esc(sub || '')}</p><div class="seats teams">${list.map(T => `<button class="seat box ${first && st(T).acts ? 'dim' : ''}" data-v="${T.id}">${T.id}<small>${range(T.members.map(s => s.no))} 號</small></button>`).join('')}</div><div class="row center" style="margin-top:1.2em"><button class="btn box small" data-v="">取消</button></div></div>`, {
+    return ask(`<div class="panel"><h2>${esc(title)}</h2><p class="lead">${esc(sub || '')}</p><div class="seats teams">${list.map(T => `<button class="seat box ${first && st(T).acts ? 'dim' : ''}" data-v="${T.id}">${T.id}<small>${range(T.members.map(s => s.no))} 號</small>${st(T).acts ? '' : '<i></i>'}</button>`).join('')}</div><div class="row center" style="margin-top:1.2em"><button class="btn box small" data-v="">取消</button></div></div>`, {
       esc: true, ready: m => { const p = onkeydown; onkeydown = e => { p(e); const b = m.querySelector(`.seat[data-v="${e.key}"]`); if (b) b.click(); }; }
     }).then(v => teams().find(T => T.id === +v) || null);
   }
@@ -464,48 +481,54 @@
     const ctx = { T, vol, hand, who: R.speaker(T) };
     while (await play(ctx) === 'again'); // 沒有隊伍代答或改變主意，就回到選牌
   }
+  /* 傷害怎麼來的：名稱換成圖示，牌名留著 */
+  const WHY = { '蓄力': 'bolt', '連闖': 'chain', '沒全對': 'no', '助攻': 'hand', '硬殼': 'shell', '再次上場': 'undo', '守勢': 'shield', '攻勢': 'atk', '破招': 'burst', '徒手': 'fist', '替身': 'swap' };
+  const whyHTML = a => a.map(s => { const [k, v] = s.split(' '); return WHY[k] ? N(WHY[k], v) : `<span class="n">${esc(k)}<b>${v || ''}</b></span>`; }).join('');
+
   async function play(x) {
-    const { T, hand, vol } = x, b = bt(), others = teams().filter(o => o.id !== T.id), share = n => n / (others.length || 1), ch = st(T).charge;
-    const v = await ask(`<div class="panel"><h2>第 ${T.id} 隊上場</h2><p class="lead">這次由 <b class="tag">${x.who.no} 號</b>代表全隊說答案。${ch ? `蓄力 +${Math.round(ch * 100)}%。` : ''}${hand.length ? (T.members.length > 5 ? '五位隊友各出一張牌，選一張來用。' : '隊友各出一張牌，選一張來用。') : '牌都用完了，徒手也能打。'}</p>
-      <div class="hand">${hand.map((h, i) => `<div class="own">${cardHTML(h.card, { v: i, ward: b.mode })}<span>${h.seat.no} 號的牌</span></div>`).join('')}</div>
-      <div class="row center">${T.members.length > 1 ? '<button class="btn box small" data-v="who">換人說</button>' : ''}<button class="btn box small" data-v="bare">不用牌（傷害 ×0.8）</button><button class="btn box small" data-v="skip" ${st(T).skipped ? 'disabled' : ''}>這題先跳過（每隊一次）</button><button class="btn box small" data-v="">取消</button></div></div>`, { esc: true, ready: m => { S.sfx('card'); digits(m, '.hand .card'); } });
+    const { T, hand, vol } = x, b = bt(), others = teams().filter(o => o.id !== T.id), share = n => n / (others.length || 1), ch = R.chargeOf(b, T), fin = R.finReady(b), hits = (c, k, r) => R.damage(b, T, c, k || 1, r !== false, 0);
+    // 牌面直接寫這一隊現在會打出多少。最後一擊時牌只剩開招的作用
+    const met = { relay: b.last === true, rescue: b.last === false, debut: !st(T).acts, chorus: b.spoke.length > 0, pierce: b.shell }, fx = c => R.CARDS[c.id].type === 'def' ? null : fin ? row(N('ok'), N('star')) : live(c.id, c.id === 'proxy' ? Math.round(hits(null) * 1.5) : hits(c), met[c.id]);
+    const v = await ask(`<div class="panel"><h2>第 ${T.id} 隊上場</h2><p class="lead"><span class="tag" ${tip('代表', `${x.who.no} 號說答案`, 1)}>${N('talk', x.who.no + ' 號')}</span>${ch ? `<span ${tip('蓄力', '這一擊的加成', 1)}>${N('bolt', `+${Math.round(ch * 100)}%`)}</span>` : ''}</p>
+      <div class="hand">${hand.map((h, i) => `<div class="own">${cardHTML(h.card, { v: i, ward: b.mode, fx: fx(h.card) })}<span>${h.seat.no} 號</span></div>`).join('')}</div>
+      <div class="row center">${T.members.length > 1 ? `<button class="btn box small" data-v="who" ${tip('換人說', '換一位隊友當代表')}>${I('swap')}換人</button>` : ''}<button class="btn box small" data-v="bare" ${tip('徒手', '不用牌，傷害 ×0.8')}>${I('fist')}${fin ? '徒手' : hits(null)}</button><button class="btn box small" data-v="skip" ${st(T).skipped ? 'disabled' : ''} ${tip('先跳過', '每隊每堂一次，這題等一下再回來')}>${I('skip')}跳過</button><button class="btn box small" data-v="">取消</button></div></div>`, { esc: true, ready: m => { S.sfx('card'); digits(m, '.hand .card'); } });
     if (v === '') return;
     if (v === 'who') { x.who = T.members[(T.members.indexOf(x.who) + 1) % T.members.length]; return 'again'; }
-    if (v === 'skip') { snap(); const qi = nextQ(); R.freeSkip(b, T); B.requeue.push({ q: qi, at: b.q + 3 }); S.sfx('guard'); await banner('先跳過', '這題等一下會再回來，先想想。'); return finish(1, 0.5); }
+    if (v === 'skip') { snap(); const qi = nextQ(); R.freeSkip(b, T); B.requeue.push({ q: qi, at: b.q + 3 }); S.sfx('guard'); await banner('先跳過', N('undo'), 1); return finish(1, 0.5); }
     const h = v === 'bare' ? null : hand[v], card = h && h.card, type = card ? R.CARDS[card.id].type : 'atk';
     if (type === 'def') {
       snap(); const qi = nextQ(); R.skip(b, h, { l: cur.id, q: qi }); S.sfx('guard'); const [cx] = center(); pt.ring(cx, innerHeight * 0.75, 260, '#93c9e0');
-      await banner(R.CARDS[card.id].name, `第 ${T.id} 隊跳過這題。${h.seat.no} 號補答對後，牌會回來。`); return finish(1, 1);
+      await banner(R.CARDS[card.id].name, N('skip') + (b.mode ? N('shield', '+1') : '') + (card.id === 'cheer' ? N('bolt', '+2') : ''), 1); return finish(1, 1);
     }
     if (type === 'sub') {
       if (!others.some(o => R.canHelp(b, o, T))) { toast('沒有隊伍可以代答了，換一張牌'); return 'again'; }
-      const H = await pickTeam('哪一隊願意代答？', '先問過他們。答對了，功勞兩隊一起算。', o => R.canHelp(b, o, T)); if (!H) return 'again';
-      snap(); const rest = others.filter(o => o.id !== H.id), qi = nextQ(), a = await question(cur, qi, { who: `第 ${T.id} 隊＋第 ${H.id} 隊`, sub: `由第 ${H.id} 隊說答案`, clue: true, fog: b.fogLeft > 0, others: rest }); record(qi, a.right); ward(a.ok.length + (a.right ? 2 : 0));
+      const H = await pickTeam('哪一隊願意代答？', '', o => R.canHelp(b, o, T)); if (!H) return 'again';
+      snap(); const rest = others.filter(o => o.id !== H.id), qi = nextQ(), a = await question(cur, qi, { who: `第 ${T.id} 隊＋第 ${H.id} 隊`, sub: N('talk', H.id + ' 隊'), clue: true, fog: b.fogLeft > 0, others: rest }); record(qi, a.right); ward(a.ok.length + (a.right ? 2 : 0));
       const full = R.assist(b, a.ok), out = R.proxyHit(b, T, H, x.who, h, a.right, a.ok.length / (rest.length || 1)); B.stats.best = Math.max(B.stats.best, out.dmg);
-      toast(out.why.join('　')); await strike(out.dmg, a.right ? 1.5 : 0.4, '#93c9e0'); await broke(out); await news(a.ok, full, out.tickets); return finish(1, 1, a.right && T);
+      toast(whyHTML(out.why), 1); await strike(out.dmg, a.right ? 1.5 : 0.4, '#93c9e0'); await broke(out); await news(a.ok, full, out.tickets); return finish(1, 1, a.right && T);
     }
-    const bet = await chooseBet(h); if (!bet) return 'again';
+    const bet = R.finReady(b) ? { chain: 1, pledge: false } : await chooseBet(h, hits); /* 只差武器時不押注，答對一題就揮 */ if (!bet) return 'again';
     snap(); let ok = true, n = 0; const helped = [], full = [];
-    while (ok && n < bet.chain) { const qi = nextQ(), a = await question(cur, qi, { who: `第 ${T.id} 隊${card ? '・' + R.CARDS[card.id].name : ''}`, sub: bet.chain > 1 ? `連闖第 ${n + 1}／${bet.chain} 題` : `${x.who.no} 號代表說答案`, clue: rnd() < R.clueChance(b, T, card), fog: b.fogLeft > n, others }); ok = a.right; record(qi, ok); ward(a.ok.length + (ok ? 1 : 0)); helped.push(...a.ok); full.push(...R.assist(b, a.ok)); n++; }
+    while (ok && n < bet.chain) { const qi = nextQ(), a = await question(cur, qi, { who: `第 ${T.id} 隊${card ? '・' + R.CARDS[card.id].name : ''}`, sub: bet.chain > 1 ? N('chain', `${n + 1}／${bet.chain}`) : N('talk', x.who.no + ' 號'), clue: rnd() < R.clueChance(b, T, card), fog: b.fogLeft > n, others }); ok = a.right; record(qi, ok); ward(a.ok.length + (ok ? 1 : 0)); helped.push(...a.ok); full.push(...R.assist(b, a.ok)); n++; }
     const out = R.resolve(b, T, x.who, h, bet.chain, ok, today(), bet.pledge, share(helped.length)); B.stats.best = Math.max(B.stats.best, out.dmg);
-    toast(out.why.join('　')); await strike(out.dmg, ok ? 0.8 + bet.chain * 0.35 : 0.3, card && R.CARDS[card.id].rar === 'legend' ? '#f2c94c' : null);
-    if (out.levelUp) { S.sfx('level'); toast(`${h.seat.no} 號的${R.CARDS[card.id].name}升級了`); await wait(1000); }
-    if (bet.pledge) { S.sfx(ok ? 'reveal' : 'shell', 'rare'); toast(ok ? `賭贏了，${h.seat.no} 號多一張抽卡券` : `${R.CARDS[card.id].name}封印到下一堂`); await wait(1000); }
+    toast(whyHTML(out.why), 1); await strike(out.dmg, ok ? 0.8 + bet.chain * 0.35 : 0.3, card && R.CARDS[card.id].rar === 'legend' ? '#f2c94c' : null);
+    if (out.levelUp) { S.sfx('level'); toast(`${esc(h.seat.no)} 號　${R.CARDS[card.id].name}${N('up')}`, 1); await wait(1000); }
+    if (bet.pledge) { S.sfx(ok ? 'reveal' : 'shell', 'rare'); toast(ok ? `${esc(h.seat.no)} 號${N('ticket', '+1')}` : `${R.CARDS[card.id].name}${N('lock')}`, 1); await wait(1000); }
     await broke(out); await news(helped, full, out.tickets - (out.won ? 1 : 0)); return finish(n, 1 + (n - 1) * R.CFG.chainTime, ok && T);
   }
-  async function broke(o) { if (o.broke == null || bt().over) return; S.sfx(o.broke ? 'level' : 'shell'); battleUI(); toast(o.broke ? '破招成功，這次大招打不出來' : '大家一起守'); await wait(1100); }
+  async function broke(o) { if (o.broke == null || bt().over) return; S.sfx(o.broke ? 'level' : 'shell'); battleUI(); toast(o.broke ? N('burst') + X('eat') : N('shield', '大家一起守'), 1); await wait(1100); }
   /* 把功勞說出來：誰助攻、誰得券。 */
   async function news(ok, full, tickets) {
     const u = [...new Map(ok.map(T => [T.id, T])).values()].sort((a, b) => a.id - b.id), say = [];
-    if (u.length) say.push(`${names(u)}答對，助攻成功，蓄力增加`); if (full.length) say.push(`${names(full)}助攻滿 ${R.CFG.assistTicket} 次，每人一張抽卡券`); if (tickets > 0) say.push(`${tickets} 人累計答對三次，各得抽卡券一張`);
-    if (say.length) { toast(say.join('。')); await wait(1100); }
+    if (u.length) say.push(N('hand', u.map(T => T.id).join('・')) + N('bolt', '+1')); if (full.length) say.push(N('all', full.map(T => T.id).join('・')) + N('ticket', '+1')); if (tickets > 0) say.push(N('ticket', `+1　${tickets} 人`));
+    if (say.length) { toast(say.join('　'), 1); await wait(1100); }
   }
   /* 押注：連闖幾題、要不要賭上這張牌。 */
-  async function chooseBet(h) {
-    const card = h && h.card; let pledge = false; const M = R.CFG.chainMult, miss = card && card.id === 'steady' ? '六成' : '四成';
-    const v = await ask(`<div class="panel"><h2>有多少把握？</h2><p class="lead">先決定，再看題目。</p><div class="bets">${[['穩扎', '答一題'], ['放手一搏', '要連對兩題'], ['全押', '要連對三題']].map((x, i) => `<button class="bet box" data-v="${i + 1}"><h3>${x[0]}</h3><div class="num">×${M[i + 1]}</div><p>${x[1]}<br>${i ? '中途答錯就停，' : '答錯'}只剩${miss}傷害</p></button>`).join('')}</div>
-      ${card ? `<button class="pledge box" data-v="pledge"><span><b>賭上「${R.CARDS[card.id].name}」</b><br><span class="label">${h.seat.no} 號同意才賭。全部答對：${h.seat.no} 號多一張抽卡券。答錯：這張牌封印到下一堂。</span></span><b id="pl">不賭</b></button>` : ''}
-      <div class="row center" style="margin-top:.8em"><button class="btn box small" data-v="">返回選牌</button></div></div>`, {
+  async function chooseBet(h, hits) {
+    const card = h && h.card; let pledge = false; const miss = card && card.id === 'steady' ? '六成' : '四成';
+    const v = await ask(`<div class="panel"><h2>有多少把握？</h2><div class="bets">${[['穩扎', '答一題'], ['放手一搏', '要連對兩題'], ['全押', '要連對三題']].map((x, i) => `<button class="bet box" data-v="${i + 1}" ${tip(x[0], `${x[1]}。${i ? '中途答錯就停，' : '答錯'}只剩${miss}傷害`)}><h3>${x[0]}</h3><div class="num">${N('atk', hits(card, i + 1))}</div><p class="ef">${row(I('ok').repeat(i + 1))}${row(N('no'), N('atk', hits(card, i + 1, false), 'lo'))}</p></button>`).join('')}</div>
+      ${card ? `<button class="pledge box" data-v="pledge" ${tip('賭上這張牌', `${h.seat.no} 號同意才賭。全部答對多一張抽卡券，答錯就封印到下一堂`)}><span class="fr"><b>賭上「${R.CARDS[card.id].name}」</b>${N('talk', h.seat.no + ' 號')}</span><span class="fr">${N('ok')}${N('ticket', '+1')}　${N('no')}${N('lock')}</span><b id="pl">不賭</b></button>` : ''}
+      <div class="row center" style="margin-top:.8em"><button class="btn box small" data-v="">${I('undo')}返回</button></div></div>`, {
       esc: true, ready: m => digits(m, '.bet'), on: (v, b) => { if (v !== 'pledge') return; pledge = !pledge; b.classList.toggle('on', pledge); $('#pl').textContent = pledge ? '賭了' : '不賭'; return false; }
     });
     return v ? { chain: +v, pledge } : null;
@@ -527,38 +550,38 @@
     snap(); const qi = nextQ(), { ok } = await question(cur, qi, { volley: true, who: '全班齊答', fog: bt().fogLeft > 0, others: all });
     record(qi, ok.length * 2 >= all.length); ward(ok.length); const full = R.assist(bt(), ok);
     const d = R.volley(bt(), ok.length, all.length); B.stats.best = Math.max(B.stats.best, d);
-    if (d) { for (let i = 0; i < 6; i++) { const [x, y, w] = center(); setTimeout(() => pt.fly(innerWidth * (0.1 + 0.16 * i), innerHeight, x + (rnd() - 0.5) * w * 0.3, y, i % 2 ? '#f2c94c' : '#f7f7f2'), i * 60); } await wait(300); await strike(d, 0.6 + ok.length / all.length); }
+    if (d) { for (let i = 0; i < 6; i++) { const [x, y, w] = center(); setTimeout(() => pt.fly(innerWidth * (0.1 + 0.16 * i), innerHeight, x + (rnd() - 0.5) * w * 0.3, y, i % 2 ? '#f2c94c' : '#f7f7f2'), i * 60); } await wait(300); await strike(d, 0.6 + ok.length / all.length); } else if (ok.length) await strike(0);
     await news(ok, full, 0); return finish(1, 1, ok.length * 2 >= all.length && R.callTeam(bt(), all, rnd));
   }
 
   async function task() {
     const k = K(), list = k.tasks[cur.id] || cur.tasks;
-    const v = await ask(`<div class="panel"><h2>任務點</h2><p class="lead">選一項，完成後翻一張牌。</p><div class="form">${list.map((t, i) => `<button class="pledge box" data-v="${i}"><b>${esc(t)}</b></button>`).join('')}</div><div class="row center" style="margin-top:1.2em"><button class="btn box small" data-v="edit">修改任務</button><button class="btn box small" data-v="">返回</button></div></div>`, { esc: true });
+    const v = await ask(`<div class="panel"><h2>任務</h2><div class="form">${list.map((t, i) => `<button class="pledge box" data-v="${i}"><b>${esc(t)}</b></button>`).join('')}</div><div class="row center" style="margin-top:1.2em"><button class="btn box small" data-v="edit">修改任務</button><button class="btn box small" data-v="">返回</button></div></div>`, { esc: true });
     if (v === '') return;
     if (v === 'edit') { await ask(`<div class="panel"><h2>修改任務</h2><p class="lead">一行一項，只改這一課。</p><div class="field"><textarea id="tt" rows="7">${esc(list.join('\n'))}</textarea></div><div class="row center" style="margin-top:1em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="1">儲存</button></div></div>`, { on: v => { if (v) { const a = $('#tt').value.split('\n').map(x => x.trim()).filter(Boolean); if (a.length) k.tasks[cur.id] = a; else delete k.tasks[cur.id]; if (undo) { const u = JSON.parse(undo); u.tasks = k.tasks; undo = JSON.stringify(u); } store(); } } }); return task(); }
-    if (!await ask(`<div class="panel"><h2 style="font-size:3.4em;line-height:1.35">${esc(list[v])}</h2><div class="row center" style="margin-top:1.6em"><button class="btn box" data-v="">先不做</button><button class="btn box main" data-v="1">完成了，翻牌</button></div></div>`)) return;
+    if (!await ask(`<div class="panel"><h2 style="font-size:3.4em;line-height:1.35">${esc(list[v])}</h2><div class="row center" style="margin-top:1.6em"><button class="btn box" data-v="">${I('undo')}先不做</button><button class="btn box main" data-v="1">${I('ok')}完成</button></div></div>`)) return;
     snap(); const cs = R.missionCards(bt(), rnd); let got = null;
-    await ask(`<div class="panel"><h2>翻一張</h2><p class="lead">三張裡可能有負面牌。</p><div class="hand">${cs.map((c, i) => { const m = R.MISSION[c]; return `<div class="flip" data-v="f${i}" role="button" tabindex="0"><div><div class="f"><div class="card"><div class="art" style="${cut(ART.back)}"></div></div></div><div class="b"><div class="card" style="--rc:var(--${m.good ? 'yellow' : 'coral'})"><div class="art" style="${cut(ART[{ card: 'ticket', charge: 'cheer', volley: 'chorus', strike: 'strike', ink: 'b' + cur.key, mist: 'bg' + cur.key, crust: 'lock' }[c]])}"></div><h4>${m.name}</h4><p>${m.text}</p></div></div></div></div>`; }).join('')}</div><div class="row center"><button class="btn box main" data-v="ok" id="ok" style="visibility:hidden">繼續</button></div></div>`, {
+    await ask(`<div class="panel"><h2>翻一張</h2><div class="hand">${cs.map((c, i) => { const m = R.MISSION[c]; return `<div class="flip" data-v="f${i}" role="button" tabindex="0"><div><div class="f"><div class="card"><div class="art" style="${cut(ART.back)}"></div></div></div><div class="b"><div class="card" style="--rc:var(--${m.good ? 'yellow' : 'coral'})"><div class="art" style="${cut(ART[{ card: 'ticket', charge: 'cheer', volley: 'chorus', strike: 'strike', ink: 'b' + cur.key, mist: 'bg' + cur.key, crust: 'lock' }[c]])}"></div><h4>${m.name}</h4><p class="ef" ${tip(m.name, m.text, 1)}>${MI[c]()}</p></div></div></div></div>`; }).join('')}</div><div class="row center"><button class="btn box main" data-v="ok" id="ok" style="visibility:hidden">繼續</button></div></div>`, {
       on: (v, e) => { if (v === 'ok') return true; if (got) return false; got = cs[v.slice(1)]; e.classList.add('open'); S.sfx('card'); setTimeout(() => S.sfx(R.MISSION[got].good ? 'reveal' : 'roar', 'rare'), 350); setTimeout(() => { document.querySelectorAll('.flip').forEach(x => x.classList.add('open')); document.querySelectorAll('.flip').forEach(x => { if (x !== e) x.style.opacity = 0.35; }); if ($('#ok')) $('#ok').style.visibility = ''; }, 1100); return false; }
     });
-    let who = null; if (got === 'card') who = await pickTeam('抽卡券給哪一隊？', '選完成任務的隊，隊上每人一張', () => true) || R.pick(teams(), rnd);
+    let who = null; if (got === 'card') who = await pickTeam('抽卡券給哪一隊？', '', () => true) || R.pick(teams(), rnd);
     const n = R.applyMission(bt(), got, who);
-    if (who) toast(`第 ${who.id} 隊每人得到抽卡券一張`);
-    if (got === 'strike') { await strike(n, 1.2); const T = R.callTeam(bt(), teams(), rnd); if (T) await finale(T); } if (n < 0) await healShow(-n);
+    if (who) toast(`${who.id} 隊${N('ticket', '+1')}`, 1);
+    if (got === 'strike') { await strike(n, 1.2); await finale(R.callTeam(bt(), teams(), rnd)); } if (n < 0) await healShow(-n);
     store(); battleUI();
     if (bt().over) return victory();
     if (got === 'volley') return volley();
   }
 
   /* ---------- 結局 ---------- */
-  const review = (miss, show) => miss.length ? `<h3 style="margin:.6em 0 .4em">${show ? '這堂的錯題，再看一次' : '這堂的錯題，先再戰一次，再看答案'}</h3><div class="review">${miss.map(i => { const q = cur.qs[i]; return `<div class="box"><b>${esc(q.q)}</b>${show ? `　<span class="good-t">${esc(answer(q))}</span><br><span>${esc(q.n)}</span>` : ''}</div>`; }).join('')}</div>` : '<p class="lead">這堂沒有錯題。</p>';
-  const statHTML = () => { const s = B.stats, tm = teams(); return `<div class="stats"><div><div class="num">${tm.filter(up).length}／${tm.length}</div>隊上過場</div><div><div class="num">${s.total ? Math.round(100 * s.right / s.total) : 0}%</div>答對率（${s.total} 題）</div><div><div class="num">${s.best}</div>最高一擊</div><div><div class="num">${tm.reduce((a, T) => a + st(T).assistTotal, 0)} 次</div>全班助攻</div></div>`; };
+  const review = (miss, show) => miss.length ? `<h3 style="margin:.6em 0 .4em">錯題</h3><div class="review">${miss.map(i => { const q = cur.qs[i]; return `<div class="box"><b>${esc(q.q)}</b>${show ? `　<span class="good-t">${esc(answer(q))}</span><br><span>${esc(q.n)}</span>` : ''}</div>`; }).join('')}</div>` : '<p class="lead">這堂沒有錯題。</p>';
+  const statHTML = () => { const s = B.stats, tm = teams(); return `<div class="stats"><div><div class="num">${tm.filter(up).length}／${tm.length}</div>${I('all')}上場</div><div><div class="num">${s.total ? Math.round(100 * s.right / s.total) : 0}%</div>${I('ok')}答對</div><div><div class="num">${s.best}</div>${I('atk')}最高一擊</div><div><div class="num">${tm.reduce((a, T) => a + st(T).assistTotal, 0)}</div>${I('hand')}助攻</div></div>`; };
   /* 結算頁：先把錯題再打一次，再全班開卡。 */
   async function ending(head, sub, u) {
     let miss = B.stats.miss.slice(), seen = false;
     for (;;) {
       const c = B.claw && B.claw.n, n = c || B.stats.miss.length, tk = present().filter(s => s.tickets).length;
-      const v = await ask(`<div class="panel"><h2>${head}</h2><p class="lead">${sub}</p>${statHTML()}${review(miss, seen)}<div class="row center" style="margin-top:1.2em">${u ? '<button class="btn box small" data-v="u">按錯了，復原</button>' : ''}<button class="btn box" data-v="">回標題</button>${n ? `<button class="btn box main" data-v="r">${c ? '錯題再戰，搶回戰果' : '錯題再戰'}（${Math.min(3, n)} 題）</button>` : ''}<button class="btn box ${n ? '' : 'main'}" data-v="g" ${tk ? '' : 'disabled'}>全班開卡（${tk} 人）</button></div></div>`);
+      const v = await ask(`<div class="panel"><h2>${head}</h2><p class="lead">${sub}</p>${statHTML()}${review(miss, seen)}<div class="row center" style="margin-top:1.2em">${u ? '<button class="btn box small" data-v="u">' + I('undo') + '復原</button>' : ''}<button class="btn box" data-v="">${I('home')}標題</button>${n ? `<button class="btn box main" data-v="r">${I('atk')}${c ? '搶回戰果' : '錯題再戰'} ${Math.min(3, n)} 題</button>` : ''}<button class="btn box ${n ? '' : 'main'}" data-v="g" ${tk ? '' : 'disabled'}>${I('ticket')}全班開卡 ${tk} 人</button></div></div>`);
       if (v === 'u') return restore(u);
       if (!v) return title();
       u = null; if (v === 'g') await openAll(); else { if (c) { await claw(); miss = [...new Set([...miss, ...B.stats.miss])]; } else await rematch(); seen = true; }
@@ -566,7 +589,7 @@
   }
   async function rematch() {
     const all = teams(); if (!all.length) return;
-    for (const qi of B.stats.miss.slice(0, 3)) { const { ok } = await question(cur, qi, { volley: true, who: '錯題再戰', others: all }); if (ok.length * 2 >= all.length) { B.stats.miss.splice(B.stats.miss.indexOf(qi), 1); S.sfx('level'); toast('答對了，下一堂會再複習一次'); } else { B.stats.miss.push(B.stats.miss.splice(B.stats.miss.indexOf(qi), 1)[0]); toast('還不熟，下一堂會再遇到'); } }
+    for (const qi of B.stats.miss.slice(0, 3)) { const { ok } = await question(cur, qi, { volley: true, who: '錯題再戰', others: all }); if (ok.length * 2 >= all.length) { B.stats.miss.splice(B.stats.miss.indexOf(qi), 1); S.sfx('level'); toast(N('ok'), 1); } else { B.stats.miss.push(B.stats.miss.splice(B.stats.miss.indexOf(qi), 1)[0]); toast('還不熟，下一堂會再遇到'); } }
     store();
   }
   /* 失敗後的錯題再戰：每答對一題，就保住一份打出的傷害。錯題不夠就補新題。 */
@@ -575,7 +598,7 @@
     const qs = B.stats.miss.slice(0, n); for (let i = 0; qs.length < n && i < 40; i++) { const q = nextQ(); if (!qs.includes(q)) qs.push(q); }
     for (const qi of qs) {
       const { ok } = await question(cur, qi, { volley: true, who: '搶回戰果', others: all }), good = ok.length * 2 >= all.length, at = B.stats.miss.indexOf(qi); markSeen(qi);
-      if (good) { if (at >= 0) B.stats.miss.splice(at, 1); const d = R.clawBack(bt(), dealt, 3); S.sfx('level'); toast(`搶回 ${d} 點傷害，牠剩 ${bt().hp} 血`); } else { if (at < 0) B.stats.miss.push(qi); if (!m.includes(qi)) m.push(qi); toast('還不熟，下一堂會再遇到'); }
+      if (good) { if (at >= 0) B.stats.miss.splice(at, 1); const d = R.clawBack(bt(), dealt, 3); S.sfx('level'); toast(N('ok') + N('heart', '−' + d), 1); } else { if (at < 0) B.stats.miss.push(qi); if (!m.includes(qi)) m.push(qi); toast('還不熟，下一堂會再遇到'); }
       B.claw.n--; store();
     }
     delete B.claw; store();
@@ -587,17 +610,18 @@
       const k = K(); if (!k.pend) k.pend = present().filter(s => s.tickets).map(s => [s.no, R.gacha(s, rnd).uid]);
       const got = k.pend.map(([no, uid]) => ({ s: k.seats[no - 1], c: k.seats[no - 1].deck.find(c => c.uid === uid) })).filter(g => g.c); if (!got.length) { delete k.pend; return store(); } store();
       const more = present().reduce((a, s) => a + s.tickets, 0), rows = got.length > 36 ? 4 : got.length > 16 ? 3 : 2; let open = false;
-      const v = await ask(`<div class="panel" style="--w:92em"><h2>全班開卡</h2><p class="lead">找到自己的座號。新牌下次上場一定拿得到。</p><div class="all" style="--r:${rows};--n:${Math.max(4, Math.ceil(got.length / rows))}">${got.map(g => `<div class="flip"><div><div class="f"><div class="card"><div class="art" style="${cut(ART.back)}"></div><h4>${g.s.no}</h4></div></div><div class="b">${cardHTML(g.c, { tag: 'div' })}<span class="no">${g.s.no}</span></div></div></div>`).join('')}</div><div class="row center" style="margin-top:1em"><button class="btn box main" data-v="open">一起翻開</button></div></div>`, {
+      const v = await ask(`<div class="panel" style="--w:92em"><h2 ${tip('全班開卡', '找到自己的座號。新牌下次上場一定拿得到')}>全班開卡</h2><div class="all" style="--r:${rows};--n:${Math.max(4, Math.ceil(got.length / rows))}">${got.map(g => `<div class="flip"><div><div class="f"><div class="card"><div class="art" style="${cut(ART.back)}"></div><h4>${g.s.no}</h4></div></div><div class="b">${cardHTML(g.c, { tag: 'div' })}<span class="no">${g.s.no}</span></div></div></div>`).join('')}</div><div class="row center" style="margin-top:1em"><button class="btn box main" data-v="open">一起翻開</button></div></div>`, {
         on: (v, b) => {
           if (open) return true; open = true; b.disabled = true; S.sfx('charge'); delete k.pend; store();
           const f = [...document.querySelectorAll('.all .flip')], best = got.some(g => R.CARDS[g.c.id].rar === 'legend') ? 'legend' : 'rare';
-          setTimeout(() => { f.forEach((e, i) => setTimeout(() => { e.classList.add('open'); if (i % 3 === 0) S.sfx('card'); const r = R.CARDS[got[i].c.id].rar, q = e.getBoundingClientRect(); if (r !== 'common') pt.burst(q.left + q.width / 2, q.top + q.height / 2, r === 'legend' ? 90 : 26, { kind: 'star', r: 3, v: r === 'legend' ? 520 : 260, cols: r === 'legend' ? ['#f2c94c', '#fff6d6'] : ['#93c9e0', '#ffffff'] }); }, i * 45)); setTimeout(() => { S.sfx('reveal', best); b.disabled = false; b.dataset.v = more ? 'more' : 'ok'; b.textContent = more ? `再開一輪（還有 ${more} 張）` : '收下'; if (more) b.insertAdjacentHTML('beforebegin', '<button class="btn box" data-v="ok">先收著</button>'); }, f.length * 45 + 500); }, 700);
+          setTimeout(() => { f.forEach((e, i) => setTimeout(() => { e.classList.add('open'); if (i % 3 === 0) S.sfx('card'); const r = R.CARDS[got[i].c.id].rar, q = e.getBoundingClientRect(); if (r !== 'common') pt.burst(q.left + q.width / 2, q.top + q.height / 2, r === 'legend' ? 90 : 26, { kind: 'star', r: 3, v: r === 'legend' ? 520 : 260, cols: r === 'legend' ? ['#f2c94c', '#fff6d6'] : ['#93c9e0', '#ffffff'] }); }, i * 45)); setTimeout(() => { S.sfx('reveal', best); b.disabled = false; b.dataset.v = more ? 'more' : 'ok'; b.textContent = more ? `再開一輪（${more}）` : '收下'; if (more) b.insertAdjacentHTML('beforebegin', '<button class="btn box" data-v="ok">先收著</button>'); }, f.length * 45 + 500); }, 700);
           return false;
         }
       });
       if (v !== 'more') return;
     }
   }
+  const gain = () => `<span ${tip('抽卡券', '出席的每個人一張，每課每天一次', 1)}>${N('all')}${N('ticket', '+1')}</span>`;
   async function victory() {
     // 先結算存檔再播動畫，中途關掉頁面也不會少算
     const k = K(), u = undo; payout(cur.id, B.day, present().map(s => s.no)); settle(cur.id, B, true); k.cleared[cur.id] = (k.cleared[cur.id] || 0) + 1; delete k.battles[cur.id]; undo = null; store();
@@ -610,49 +634,49 @@
       if (miss.length) await scene(miss, { key: cur.key, name: sy.name }); await scene(sy.win, { key: cur.key, name: sy.name, healed: true, word: sy.word }); ['m1', 'm2', 'win'].forEach(x => tell(cur.key + x));
       if (!told('end') && L.every(l => !STORY[l.key] || told(l.key + 'win'))) { await scene(STORY.epilogue.lines, { bg: STORY.epilogue.bg, name: STORY.epilogue.name }); tell('end'); }
     }
-    return ending('討伐成功', '出席的每個人得到抽卡券一張（每課每天一次）。', u);
+    return ending('討伐成功', gain(), u);
   }
   /* 書頁被吞光。先存檔再演，中途關掉頁面也不會少發券。 */
   async function defeat() {
     const b = bt(), dealt = b.max - b.hp, u = undo, sy = STORY[cur.key]; b.hp = b.max; B.ended = true; if (dealt) B.claw = { n: 3, dealt };
     payout(cur.id, B.day, present().map(s => s.no)); settle(cur.id, B, false); undo = null; store();
-    S.music('off'); S.sfx('retreat'); boss.rage = 1; FX.shake($('#app'), 18); await banner('書頁被吞光了', '這一場輸了，書還沒有闔上。');
+    S.music('off'); S.sfx('retreat'); boss.rage = 1; FX.shake($('#app'), 18); await banner('書頁被吞光了');
     if (sy && sy.fall && !told(cur.key + 'fall')) { await scene(sy.fall, { key: cur.key, name: sy.name }); tell(cur.key + 'fall'); }
-    return ending('討伐失敗', (dealt ? `牠把 ${dealt} 點血補回來了。錯題再戰，每答對一題就搶回三分之一${dealt > b.max / 2 ? '（下次開戰至少有一半血）' : ''}。<br>` : '') + '牌都還在，出席的每個人得到抽卡券一張（每課每天一次）。', u);
+    return ending('討伐失敗', (dealt ? `<span ${tip('牠補回了血', '錯題再戰，每答對一題搶回三分之一。下次開戰至少有一半血', 1)}>${N('skull')}${N('heart', '+' + dealt)}</span>　` : '') + gain(), u);
   }
   async function lastCall() {
     S.sfx('bell'); const pay = bt().mode, can = R.canPay(bt());
-    const v = await ask(`<div class="panel" style="--w:46em"><h2>預定題數打完了</h2><p class="lead">魔王還剩 ${bt().hp} 血。現在收兵，牠會帶傷逃走，下一堂接著打。</p><div class="row center">${undo ? '<button class="btn box small" data-v="u">按錯了，復原</button>' : ''}<button class="btn box" data-v="more" ${can ? '' : 'disabled'}>${pay ? can ? '再打三題（付 1 頁）' : '只剩一頁，不能再打' : '再打三題'}</button><button class="btn box main" data-v="end">收兵</button></div></div>`);
+    const v = await ask(`<div class="panel" style="--w:46em"><h2>題數打完了</h2><p class="lead" ${tip('收兵', '牠會帶傷逃走，下一堂接著打')}>${N('skull')}${N('heart', bt().hp)}</p><div class="row center">${undo ? '<button class="btn box small" data-v="u">' + I('undo') + '復原</button>' : ''}<button class="btn box" data-v="more" ${can ? '' : 'disabled'} ${tip('再打三題', pay ? can ? '付 1 頁書頁' : '只剩一頁，不能再打' : '')}>${N('time', '+3')}${pay ? N('page', '−1', 'lo') : ''}</button><button class="btn box main" data-v="end">收兵</button></div></div>`);
     if (v === 'u') return restore(undo);
     if (v === 'more') { B.plan = B.used + 3; if (pay) bt().pages--; store(); battleUI(); if (bt().vote) return vote(); return; }
     return retreat();
   }
   async function retreat() {
-    S.music('off'); S.sfx('retreat'); boss.goneTo = 0.75; await banner('帶傷逃走', `剩 ${bt().hp} 血${bt().hp < bt().max / 2 ? '，下一堂會回復到大約一半' : ''}`); undo = null; B.ended = true;
+    S.music('off'); S.sfx('retreat'); boss.goneTo = 0.75; await banner('帶傷逃走', N('heart', bt().hp), 1); undo = null; B.ended = true;
     // 沒打贏，全班一樣有券：比手勢助攻也是參與
     if (B.used) { payout(cur.id, B.day, present().map(s => s.no)); settle(cur.id, B, false); } store();
     const sy = STORY[cur.key], bye = sy && save.story !== false && B.used ? `<span class="tag">${STORY.guide}：</span>${esc(sy.flee)}<br>` : '';
-    return ending('這堂先到這裡', bye + (B.used ? '出席的每個人得到抽卡券一張（每課每天一次）。' : '還沒開始打，沒有抽卡券。'), null);
+    return ending('這堂先到這裡', bye + (B.used ? gain() : ''), null);
   }
 
   /* ---------- 牌組、抽卡、補答 ---------- */
   async function deck() {
     undo = null; // 抽過卡就不能靠復原重抽
-    const s = await pickSeat('誰的牌組？', '有黃點的人有抽卡券或待補的題目', () => true, { dot: s => s.tickets || s.debts.length }); if (s) await seatDeck(s); B ? battleUI() : title();
+    const s = await pickSeat('誰的牌組？', '', () => true, { dot: s => s.tickets || s.debts.length }); if (s) await seatDeck(s); B ? battleUI() : title();
   }
   async function seatDeck(s) {
     const due = s.debts.findIndex(d => !(d.at > Date.now())); // 答錯的要隔三分鐘，免得照抄剛公布的答案
     const order = { legend: 0, rare: 1, common: 2, start: 3 }, d = s.deck.slice().sort((a, b) => order[R.CARDS[a.id].rar] - order[R.CARDS[b.id].rar] || b.lv - a.lv);
-    const v = await ask(`<div class="panel" style="--w:76em"><h2>${s.no} 號的牌組</h2><p class="lead">共 ${s.deck.length} 張。同一張牌在不同日子答對，就會升級。每累計答對三次，得一張抽卡券。</p><div class="row center"><button class="btn box main" data-v="draw" ${s.tickets ? '' : 'disabled'}>抽卡（${s.tickets} 張券）</button><button class="btn box" data-v="swap" ${!s.swaps && s.deck.length >= R.CFG.minDeck && R.usable(s).length ? '' : 'disabled'}>獻一張牌換抽（每堂一次）</button><button class="btn box" data-v="debt" ${due >= 0 ? '' : 'disabled'}>補答（${s.debts.length} 題）</button><button class="btn box" data-v="">返回</button></div><div class="hand mini scroll">${d.map(c => cardHTML(c, { tag: 'div', cls: c.state === 'ok' ? '' : 'off' })).join('')}</div></div>`, { esc: true });
+    const v = await ask(`<div class="panel" style="--w:76em"><h2 ${tip('牌組', '同一張牌在不同日子答對，就會升級。每累計答對三次，得一張抽卡券')}>${s.no} 號　${N('card', s.deck.length)}</h2><div class="row center"><button class="btn box main" data-v="draw" ${s.tickets ? '' : 'disabled'} ${tip('抽卡', '用一張抽卡券')}>${I('ticket')}抽卡 ${s.tickets}</button><button class="btn box" data-v="swap" ${!s.swaps && s.deck.length >= R.CFG.minDeck && R.usable(s).length ? '' : 'disabled'} ${tip('獻牌', '交出一張牌換抽一次，每堂一次')}>${I('swap')}獻牌</button><button class="btn box" data-v="debt" ${due >= 0 ? '' : 'disabled'} ${tip('補答', '答對就拿回待補的牌')}>${I('q')}補答 ${s.debts.length}</button><button class="btn box" data-v="">返回</button></div><div class="hand mini scroll">${d.map(c => cardHTML(c, { tag: 'div', cls: c.state === 'ok' ? '' : 'off' })).join('')}</div></div>`, { esc: true });
     if (!v) return store();
     if (v === 'draw') { const c = R.gacha(s, rnd); store(); if (c) await reveal(c); }
-    if (v === 'swap') { const u = await ask(`<div class="panel" style="--w:76em"><h2>獻出哪一張？</h2><p class="lead">這張牌會消失，換一次抽卡，抽到什麼不一定。</p><div class="hand mini scroll">${R.usable(s).map(c => cardHTML(c, { v: c.uid })).join('')}</div><div class="row center"><button class="btn box" data-v="">取消</button></div></div>`, { esc: true }); if (u) { const c = R.sacrifice(s, u, rnd); store(); if (c) await reveal(c); } }
-    if (v === 'debt') { const t = s.debts[due].q, l = L.find(x => x.id === t.l); if (!l || !l.qs[t.q]) s.debts.splice(due, 1); else { const { right: ok } = await question(l, t.q, { who: `${s.no} 號補答`, sub: '答對就拿回那張牌' }); const pay = R.payDebt(s, due, ok); toast(pay ? '牌拿回來了' : '三分鐘後可以再答一次'); if (!pay) s.debts[due].at = Date.now() + 180000; } store(); }
+    if (v === 'swap') { const u = await ask(`<div class="panel" style="--w:76em"><h2>獻出哪一張？</h2><p class="lead">${N('card', '−1')}${N('ticket', '+1')}</p><div class="hand mini scroll">${R.usable(s).map(c => cardHTML(c, { v: c.uid })).join('')}</div><div class="row center"><button class="btn box" data-v="">取消</button></div></div>`, { esc: true }); if (u) { const c = R.sacrifice(s, u, rnd); store(); if (c) await reveal(c); } }
+    if (v === 'debt') { const t = s.debts[due].q, l = L.find(x => x.id === t.l); if (!l || !l.qs[t.q]) s.debts.splice(due, 1); else { const { right: ok } = await question(l, t.q, { who: `${s.no} 號補答`, sub: N('ok') + N('card', '+1') }); const pay = R.payDebt(s, due, ok); toast(pay ? N('card', '+1') : N('clock', '3 分鐘後再答'), 1); if (!pay) s.debts[due].at = Date.now() + 180000; } store(); }
     return seatDeck(s);
   }
   async function reveal(c) {
     const r = R.CARDS[c.id].rar, col = { common: '#ffffff18', rare: '#93c9e040', legend: '#f2c94c55' }[r]; let opened = false;
-    await ask(`<div class="rays" style="--rcol:#ffffff0d"></div><div class="panel" style="display:grid;justify-items:center;gap:1.6em"><div class="flip" style="--cw:19em" data-v="open" role="button" tabindex="0"><div><div class="f"><div class="card"><div class="art" style="${cut(ART.back)}"></div></div></div><div class="b">${cardHTML(c, { tag: 'div' })}</div></div></div><button class="btn box main" data-v="ok" id="ok" style="visibility:hidden">收下</button><p class="label" id="tip">點牌翻開</p></div>`, {
+    await ask(`<div class="rays" style="--rcol:#ffffff0d"></div><div class="panel" style="display:grid;justify-items:center;gap:1.6em"><div class="flip" style="--cw:19em" data-v="open" role="button" tabindex="0"><div><div class="f"><div class="card"><div class="art" style="${cut(ART.back)}"></div></div></div><div class="b">${cardHTML(c, { tag: 'div' })}</div></div></div><button class="btn box main" data-v="ok" id="ok" style="visibility:hidden">收下</button><p class="label" id="tip"></p></div>`, {
       on: (v, e) => {
         if (v === 'ok') return true; if (opened) return false; opened = true; $('#tip').style.visibility = 'hidden'; e.classList.add('shaking'); S.sfx('charge');
         const cx = innerWidth / 2, cy = innerHeight / 2, iv = setInterval(() => pt.burst(cx, cy, 8, { v: 260, life: 0.5, col: r === 'legend' ? '#f2c94c' : r === 'rare' ? '#93c9e0' : '#f7f7f2' }), 90);
@@ -668,8 +692,8 @@
     const last = Object.keys(k.battles).map(id => L.findIndex(l => l.id === id)).filter(i => i >= 0).pop(); if (k.homeL == null) k.homeL = last || 0;
     const l = L[k.homeL], code = LK.mission({ lesson: k.homeL, salt: k.salt, miss: (k.missed[l.id] || []).slice(-3), won: !!k.cleared[l.id] }), url = /^http/.test(location.protocol) ? GC.homeURL(location.href, code) : '';
     const v = await ask(`<div class="panel" style="--w:72em"><h2>回家任務</h2><div class="row center" style="margin:.4em 0">${L.map((x, i) => `<button class="btn box small ${i === k.homeL ? 'on' : ''}" data-v="l${i}">${x.key}〈${x.title}〉</button>`).join('')}</div>
-      <div class="cols"><div class="hw"><p class="label">任務碼</p><div class="code">${code}</div><p>學生打開「回家練習」，輸入任務碼和座號。班上常錯的題會排在前面。</p>${url ? `<p class="label url">${esc(url)}</p>` : ''}<button class="btn box" data-v="share">新增到 Google Classroom</button></div>
-      <div class="hw"><p class="label">收回報碼。整段貼上也可以，會自動找出碼</p><div class="field"><textarea id="hw" rows="4" placeholder="ABCD-EFGH"></textarea></div><div class="row" style="margin-top:.7em"><button class="btn box main" data-v="in">收下</button><button class="btn box" data-v="paper">沒有碼，點座號登記</button></div><p style="margin-top:.7em">${(k.lamps || []).length ? `<b class="tag">現在有 ${k.lamps.length} 盞燈</b>，下次開戰時，每一隊蓄力 +${R.lampSteps(k.lamps.length, k.size) * R.CFG.chargeStep * 100}%。` : '還沒有燈。收到回報後，下次開戰時全班一起蓄力。'}</p></div></div>
+      <div class="cols"><div class="hw"><p class="label">任務碼</p><div class="code">${code}</div>${url ? `<p class="label url">${esc(url)}</p>` : ''}<button class="btn box" data-v="share">新增到 Google Classroom</button></div>
+      <div class="hw"><p class="label">回報碼（可以整段貼上）</p><div class="field"><textarea id="hw" rows="4" placeholder="ABCD-EFGH"></textarea></div><div class="row" style="margin-top:.7em"><button class="btn box main" data-v="in">收下</button><button class="btn box" data-v="paper">點座號登記</button></div><p style="margin-top:.7em">${(k.lamps || []).length ? `<span class="tag" ${tip('練習的燈', '下次開戰時，每一隊都有蓄力', 1)}>${N('lamp', k.lamps.length)}　${N('all')}${N('bolt', `+${R.lampSteps(k.lamps.length, k.size) * R.CFG.chargeStep * 100}%`)}</span>` : ''}</p></div></div>
       <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">返回</button></div></div>`, { esc: true, on: v => {
       if (v === 'share') { if (!url) toast('要用網頁版才能派作業，學生打不開這台電腦裡的檔案'); else open(GC.shareURL({ url, title: `回家練習：〈${l.title}〉`, body: `打開連結，填自己的座號，答對十題。\n做完把 10 個字的回報碼貼在這份作業的「私人留言」。\n任務碼：${code}` }), '_blank', 'noopener'); return false; }
       if (v === 'in') homework.text = $('#hw').value; } });
@@ -686,7 +710,7 @@
       undo = null; toast(found.length ? [n.ok && `收下 ${n.ok} 份`, n.dup && `${n.dup} 份收過了`, n.old && `${n.old} 份超過兩週`, n.bad && `${n.bad} 份讀不出來，請學生核對，或確認是這一班的碼`].filter(Boolean).join('，') : '沒有找到回報碼'); if (n.ok) S.sfx('level');
     }
     if (v === 'paper') {
-      const on = new Set(), ok = await ask(`<div class="panel"><h2>登記練習</h2><p class="lead">用紙本或在學校練習的人，得到的獎勵一樣。點座號，再按登記。</p><div class="seats">${seats().map(s => `<button class="seat box" data-v="${s.no}">${s.no}</button>`).join('')}</div><div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="ok">登記</button></div></div>`, { esc: true, on: (v, b) => { if (!v || v === 'ok') return; on.has(+v) ? on.delete(+v) : on.add(+v); b.classList.toggle('on', on.has(+v)); return false; } });
+      const on = new Set(), ok = await ask(`<div class="panel"><h2>登記練習</h2><div class="seats">${seats().map(s => `<button class="seat box" data-v="${s.no}">${s.no}</button>`).join('')}</div><div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="ok">登記</button></div></div>`, { esc: true, on: (v, b) => { if (!v || v === 'ok') return; on.has(+v) ? on.delete(+v) : on.add(+v); b.classList.toggle('on', on.has(+v)); return false; } });
       if (ok && on.size) { let n = 0; on.forEach(no => { if (R.claimHome(k, k.seats[no - 1], LK.dayNo(), k.homeL)) n++; }); undo = null; toast(n === on.size ? `登記了 ${n} 人` : `登記了 ${n} 人，其他人今天登記過了`); }
     }
     store(); return homework();
@@ -716,15 +740,20 @@
     undo = null; store(); B ? battleUI() : title();
   }
 
+  /* 圖例：畫面上的圖示各是什麼 */
+  const legend = () => { const b = bt(), G = [['atk', '傷害', `答錯剩四成。牌上的數字還沒加助攻${b.fin ? '，剩兩成血時停住' : ''}`], ['bolt', '蓄力', '下次上場的加成。比對手勢、任務都會增加'], ['hand', '比手勢', '其他隊用手指比答案，答對就助攻'], ['chain', '連闖', '先決定連對幾題，再看題目'], ['skip', '跳過', '這題等一下再回來'], ['swap', '替身', '請另一隊代答，功勞一起算'], ['eye', '線索', '刪去一個錯的選項'], ['ticket', '抽卡券', `答對三次、助攻滿 ${R.CFG.assistTicket} 次、賭贏、打完一場`], ['lock', '封印', '賭輸的牌，下一堂回來'],
+    ...(b.mode ? [['page', '書頁', '全班的生命，吞光就輸'], ['eat', '大招', '倒數完會吞掉幾頁'], ['shield', '護頁', '比對手勢累積，滿了全擋'], ['burst', '破招', '指定的隊答對，取消大招']] : []), ['shell', '硬殼', R.INTENTS.shell.text], ['fog', '迷霧', R.INTENTS.fog.text], ['drain', '趁靜', R.INTENTS.drain.text], ['ink', '潑墨', R.INTENTS.ink.text], ...(b.fin ? [['star', '最後一擊', '剩兩成血時，答對就用武器收尾，越像打得越重']] : [])];
+    return ask(`<div class="panel" style="--w:78em"><h2>圖例</h2><p class="lead">滑過去或長按圖示，也會出現說明</p><div class="legend">${G.map(g => `<div>${I(g[0])}<p><b>${g[1]}</b>${g[2].replace(/。$/, '')}</p></div>`).join('')}</div><div class="row center"><button class="btn box main" data-v="">${I('ok')}知道了</button></div></div>`, { esc: true }); };
+
   async function menu() {
-    const v = await ask(`<div class="panel" style="--w:30em"><h2>選單</h2><div class="form" style="margin-top:1em">${[['deck', '牌組、抽卡、補答'], ['group', '分組'], ['seat', '座位設定'], ['wand', '體感手機'], ['how', '玩法說明'], ['opt', '設定'], ['end', '提早收兵'], ['home', '回標題（保留進度）']].map(x => `<button class="btn box" data-v="${x[0]}">${x[1]}</button>`).join('')}<button class="btn box main" data-v="">繼續打</button></div></div>`, { esc: true });
+    const v = await ask(`<div class="panel" style="--w:30em"><h2>選單</h2><div class="form" style="margin-top:1em">${[['how', '圖例', 'q'], ['deck', '牌組', 'card'], ['group', '分組', 'swap'], ['seat', '座位', 'seat'], ['wand', '體感手機', 'phone'], ['opt', '設定', 'gear'], ['end', '收兵', 'flag'], ['home', '標題', 'home']].map(x => `<button class="btn box" data-v="${x[0]}">${I(x[2])}${x[1]}</button>`).join('')}<button class="btn box main" data-v="">${I('atk')}繼續打</button></div></div>`, { esc: true });
     if (v === 'deck') return deck(); if (v === 'seat') return seatAdmin(); if (v === 'group') return groups(); if (v === 'opt') return options(); if (v === 'wand') return AR.pair(); if (v === 'home') { store(); return title(); }
     if (v === 'end') { if (await sure('現在收兵？', '魔王帶傷逃走，下一堂接著打。', '收兵')) return retreat(); }
-    if (v === 'how') await ask(`<div class="panel" style="--w:58em"><h2>玩法</h2><div class="form" style="font-size:1.2em;margin:1em 0"><p><b class="tag">小隊上場</b>　隊友各出一張牌，討論後由代表說答案。</p>${bt().mode ? '<p><b class="tag">書頁</b>　牠每三題吞一次書頁，吞光就輸。每一隊比對手勢都能護住書頁，護盾牌多擋一頁。吞之前，全班舉手選守、攻或破招。</p>' : ''}<p><b class="tag">助攻</b>　其他隊用手指比答案，答對了就替這一擊加傷害，自己隊也蓄力。</p><p><b class="tag">連闖</b>　先決定連對幾題再看題目。答錯仍有四成傷害。</p><p><b class="tag">跳過</b>　每隊每堂一次，護盾牌另計。跳過的題會再回來。</p><p><b class="tag">替身牌</b>　請另一隊代答，功勞兩隊一起算。</p>${bt().fin ? '<p><b class="tag">最後一擊</b>　牠剩兩成血時，答對的隊選一把武器，畫出圖形。越像打得越重。沒倒下，再答對一題就能再揮。</p>' : ''}<p><b class="tag">抽卡券</b>　每累計答對三次、助攻滿 ${R.CFG.assistTicket} 次、賭牌賭贏、打完一場。</p></div><div class="row center"><button class="btn box main" data-v="1">知道了</button></div></div>`, { esc: true });
+    if (v === 'how') return legend();
   }
 
   /* ---------- 進入點 ---------- */
-  const ACT = { hand: async () => { const H = hero(); if (H) return turn(H, false); const T = await pickTeam('哪一隊要上？', '還沒上過場的隊優先', () => true); if (T) return turn(T, true); }, open: async () => { await openAll(); title(); }, call, volley, task, menu, story: journal, home: homework, group: groups, undo: doUndo, class: () => classForm(), deck, seat: seatAdmin, opt: options };
+  const ACT = { hand: async () => { const H = hero(); if (H) return turn(H, false); const T = await pickTeam('哪一隊要上？', '', () => true); if (T) return turn(T, true); }, open: async () => { await openAll(); title(); }, call, volley, task, menu, story: journal, home: homework, group: groups, undo: doUndo, class: () => classForm(), deck, seat: seatAdmin, opt: options };
   $('#screen').addEventListener('click', async e => {
     const b = e.target.closest('[data-a]'); if (!b || busy || b.disabled) return;
     S.init(); S.setVol('music', save.music); S.setVol('sfx', save.sfx); S.sfx('tap'); if (!B) S.music('title');

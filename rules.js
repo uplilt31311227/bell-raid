@@ -35,8 +35,8 @@
     stance: { def: 0.8, atk: 1.5, break: 0.85 }, // 三種選擇的傷害倍率
     gestPrior: [0.45, 6], // 還沒有紀錄時，假設比對的比例與份量（題）
     gestRange: [0.3, 0.8],
-    // 最後一擊：血量低於 finLine 之後，每次答對可以揮一次武器。finHit：倍率 1、完全相同時打掉幾成血
-    finLine: 0.2, finHit: 0.1, finHp: 1.06
+    // 最後一擊：一般攻擊最多打到剩 finLine，之後每次答對可以揮一次武器。finHit：倍率 1、完全相同時打掉幾成血
+    finLine: 0.2, finHit: 0.11, finHp: 0.95
   };
   // pages：幾張書頁；full：護頁到多少就全擋；half：到多少只少 1 頁
   const MODES = { std: { pages: 5, full: 1.24, half: 1.1 }, hard: { pages: 3, full: 1.24, half: 1.1 } };
@@ -129,8 +129,8 @@
   };
   /* o.mode：std／hard，沒給就沒有失敗機制；o.par：這班平常比對的比例；o.ratio：上次失敗後魔王剩的血量比例 */
   const newBattle = (questions, carryHp, acc, power, o) => {
-    const max = Math.round((questions - 0.5) * (CFG.hpBase + CFG.hpSlope * (acc == null ? 0.5 : acc)) * (power || 1) * (o && o.fin ? CFG.finHp : 1));
-    const b = { max: carryHp ? Math.max(max, carryHp) : max, hp: carryHp ? clamp(carryHp, Math.round(max * CFG.carryMin), max) : max, q: 0, last: null, t: {}, spoke: [], newFace: false,
+    const max = Math.max(10, Math.round((questions - 0.5) * (CFG.hpBase + CFG.hpSlope * (acc == null ? 0.5 : acc)) * (power || 1) * (o && o.fin ? CFG.finHp : 1)));
+    const b = { max, hp: carryHp ? clamp(carryHp, Math.round(max * CFG.carryMin), max) : max, q: 0, last: null, t: {}, spoke: [], newFace: false,
       intent: null, fogLeft: 0, shell: false, inks: 1, over: false };
     if (o && o.fin) b.fin = true; // 只有最後一擊能打倒牠
     if (o && o.ratio) b.hp = Math.round(b.max * clamp(o.ratio, CFG.carryMin, 1));
@@ -212,13 +212,16 @@
     return Math.max(1, Math.round(CFG.base * m));
   }
 
-  /* keep：沒答對的一擊至少留 1 血，最後一擊要靠答對 */
-  function hit(b, n, keep) { n = Math.min(b.hp - (keep || b.fin ? 1 : 0), Math.max(0, Math.round(n))); b.hp -= n; if (b.hp <= 0) b.over = true; return n; }
+  /* 一般攻擊打到這條線就停，剩下的要靠武器。每一次最後一擊才會從一樣多的血開始 */
+  const lineOf = b => b.fin ? Math.round(b.max * CFG.finLine) : 0;
+  /* keep：沒答對的一擊至少留 1 血 */
+  function hit(b, n, keep) { n = Math.min(Math.max(0, b.hp - (lineOf(b) || (keep ? 1 : 0))), Math.max(0, Math.round(n))); b.hp -= n; if (b.hp <= 0) b.over = true; return n; }
   /* 可以發動最後一擊了嗎 */
-  const finReady = b => !!b.fin && !b.over && !b.lost && b.hp <= b.max * CFG.finLine;
+  const finReady = b => !!b.fin && !b.over && !b.lost && b.hp <= lineOf(b);
   /* 揮出去。power：武器倍率；force：打出幾成（0–1）。揮了至少有 1 點。回傳打出的數值，可能比剩下的血多。 */
   function finHit(b, power, force) { const n = Math.max(1, Math.round(b.max * CFG.finHit * power * clamp(force, 0, 1))); b.hp = Math.max(0, b.hp - n); if (b.hp <= 0) b.over = true; return n; }
-  function heal(b, n) { const o = b.hp; if (!b.over) b.hp = Math.min(b.max, b.hp + Math.round(n)); return b.hp - o; }
+  /* 進了最後一擊就不會再退出來：回血最多回到那條線 */
+  function heal(b, n) { const o = b.hp; if (!b.over) b.hp = Math.min(finReady(b) ? lineOf(b) : b.max, b.hp + Math.round(n)); return b.hp - o; }
 
   function touch(b, T, who) {
     if (!b.spoke.includes(T.id)) { b.spoke.push(T.id); b.newFace = true; }
@@ -379,7 +382,7 @@
     return 0;
   }
 
-  return { finReady, finHit, MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
+  return { lineOf, finReady, finHit, MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
     drawHand, clueChance, callTeam, chargeOf, accuracy, classAccuracy, classPower, ease, damage, assist, resolve, freeSkip, skip, payDebt,
     proxyHit, canHelp, volley, endTurn, gacha, sacrifice, missionCards, applyMission, hit, heal, lampSteps, claimHome };
 });
