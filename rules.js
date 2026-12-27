@@ -10,7 +10,7 @@
     missRate: 0.4,       // 答錯仍有的傷害
     growth: 1.2,         // 依「對這一隊有多難」加成：平常越少答對，答對時打得越重
     chainTime: 0.5,      // 連闖第二題起，一題算半題的時間
-    hpBase: -4, hpSlope: 37, // 魔王血量＝題數 ×（hpBase＋hpSlope×全班答對率），由 simulate.js 校正
+    hpBase: -4, hpSlope: 48, // 魔王血量＝題數 ×（hpBase＋hpSlope×全班答對率），由 simulate.js 校正
     carryMin: 0.5,       // 帶傷逃走的魔王，下一堂至少回復到這個比例，免得一題就結束
     levelStep: 0.2,      // 牌每升一級加的傷害
     maxLevel: 3,
@@ -18,7 +18,9 @@
     fatigueMin: 0.3,
     chargeStep: 0.1,     // 其他隊比對一次手勢，自己隊的蓄力增加
     chargeMax: 0.8,
-    assist: 0.5,         // 其他隊全部比對時，替這一擊多加的傷害（× base），按比例算
+    assist: 1,           // 其他隊全部比對時，這一擊多幾倍（1 就是兩倍），按比例算
+    finAssist: 0.5,      // 最後一擊的助攻
+    volley: 3,           // 全班齊答、每一隊都對時的傷害（× base）
     assistTicket: 8,     // 一堂助攻滿幾次，全隊多一張抽卡券
     clueBase: 0.15,      // 每一隊都有機會得到線索（刪去一個錯的選項）
     clueMiss: 0.25,      // 連續答錯一次多加的機會
@@ -36,7 +38,7 @@
     gestPrior: [0.45, 6], // 還沒有紀錄時，假設比對的比例與份量（題）
     gestRange: [0.3, 0.8],
     // 最後一擊：一般攻擊最多打到剩 finLine，之後每次答對可以揮一次武器。finHit：倍率 1、完全相同時打掉幾成血
-    finLine: 0.2, finHit: 0.11, finHp: 0.95
+    finLine: 0.2, finHit: 0.09, finHp: 0.95
   };
   // pages：幾張書頁；full：護頁到多少就全擋；half：到多少只少 1 頁
   const MODES = { std: { pages: 5, full: 1.24, half: 1.1 }, hard: { pages: 3, full: 1.24, half: 1.1 } };
@@ -185,7 +187,7 @@
   const chargeOf = (b, T) => T.members.some(s => s.gift) ? Math.max(1, st(b, T).charge) : st(b, T).charge;
   const teamAccuracy = T => T.members.reduce((a, s) => a + accuracy(s), 0) / T.members.length;
 
-  /* 算一次出手的傷害，不改狀態。right：全部答對；chain：連闖題數；assists：其他隊比對手勢的比例，連闖時各題相加。 */
+  /* 算一次出手的傷害，不改狀態。right：全部答對；chain：連闖題數；assists：其他隊比對手勢的比例（0–1），連闖時取各題平均。 */
   function damage(b, T, card, chain, right, assists, why) {
     // why：傳入陣列就收集看得見的加成。弱隊加成和老師的支援不列出
     const add = (n, x) => { if (why && x !== 1) why.push(`${n} ×${+x.toFixed(2)}`); };
@@ -201,13 +203,13 @@
     }
     add(card ? CARDS[card.id].name : '徒手', m); if (st(b, T).acts) add('再次上場', Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts)));
     add('蓄力', 1 + st(b, T).charge); add(right ? '連闖' : '沒全對', right ? CFG.chainMult[chain] : (card && card.id === 'steady' ? 0.6 : CFG.missRate));
-    if (why && assists) why.push(`助攻 +${Math.round(CFG.base * CFG.assist * assists)}`); if (b.shell && !(card && card.id === 'pierce')) add('硬殼', 0.6);
+    add('助攻', 1 + CFG.assist * (assists || 0)); if (b.shell && !(card && card.id === 'pierce')) add('硬殼', 0.6);
     const S = b.stance && CFG.stance[b.stance]; if (S) { m *= S; add({ def: '守勢', atk: '攻勢', break: '破招' }[b.stance], S); }
     m *= Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts));
     m *= 1 + chargeOf(b, T);
     if (right) m *= 1 + CFG.growth * (1 - teamAccuracy(T));
     m *= right ? CFG.chainMult[chain] : (card && card.id === 'steady' ? 0.6 : CFG.missRate);
-    m += CFG.assist * (assists || 0);
+    m *= 1 + CFG.assist * (assists || 0);
     if (b.shell && !(card && card.id === 'pierce')) m *= 0.6;
     return Math.max(1, Math.round(CFG.base * m));
   }
@@ -218,8 +220,9 @@
   function hit(b, n, keep) { n = Math.min(Math.max(0, b.hp - (lineOf(b) || (keep ? 1 : 0))), Math.max(0, Math.round(n))); b.hp -= n; if (b.hp <= 0) b.over = true; return n; }
   /* 可以發動最後一擊了嗎 */
   const finReady = b => !!b.fin && !b.over && !b.lost && b.hp <= lineOf(b);
+  const finBoost = a => 1 + CFG.finAssist * (a || 0);
   /* 揮出去。power：武器倍率；force：打出幾成（0–1）。揮了至少有 1 點。回傳打出的數值，可能比剩下的血多。 */
-  function finHit(b, power, force) { const n = Math.max(1, Math.round(b.max * CFG.finHit * power * clamp(force, 0, 1))); b.hp = Math.max(0, b.hp - n); if (b.hp <= 0) b.over = true; return n; }
+  function finHit(b, power, force, assists) { const n = Math.max(1, Math.round(b.max * CFG.finHit * power * finBoost(assists) * clamp(force, 0, 1))); b.hp = Math.max(0, b.hp - n); if (b.hp <= 0) b.over = true; return n; }
   /* 進了最後一擊就不會再退出來：回血最多回到那條線 */
   function heal(b, n) { const o = b.hp; if (!b.over) b.hp = Math.min(finReady(b) ? lineOf(b) : b.max, b.hp + Math.round(n)); return b.hp - o; }
 
@@ -257,7 +260,8 @@
      bet：賭上這張牌。全對則出牌的人多得一張券，答錯則這張牌封印到下一堂。 */
   function resolve(b, T, who, play, chain, right, day, bet, assists) {
     const card = play && play.card;
-    const why = [], out = { dmg: hit(b, damage(b, T, card, chain, right, assists, why), !right), why, levelUp: false, tickets: 0, sealed: false };
+    const why = [], raw = damage(b, T, card, chain, right, assists, why), out = { dmg: hit(b, raw, !right), raw, why, // raw：沒扣掉「打到線就停」的數字，畫面顯示用
+      levelUp: false, tickets: 0, sealed: false };
     touch(b, T, who); played(play); out.broke = tryBreak(b, T, right);
     out.tickets = credit(b, T, right);
     if (right) { b.shell = false; out.levelUp = train(card, day); }
@@ -286,18 +290,19 @@
 
   /* 替身：另一隊代答一題，兩隊都算上過場；疲勞只算原本那隊，代答隊之後仍可自己上場。 */
   function proxyHit(b, T, H, who, play, right, assists) {
-    const why = ['替身 ×1.5'], dmg = hit(b, damage(b, T, null, 1, right, assists, why) * 1.5, !right), broke = tryBreak(b, T, right); played(play);
+    const why = ['替身 ×1.5'], raw = Math.round(damage(b, T, null, 1, right, assists, why) * 1.5), dmg = hit(b, raw, !right), broke = tryBreak(b, T, right); played(play);
     st(b, H).helps++; if (!b.spoke.includes(H.id)) b.spoke.push(H.id); play.card.state = 'used'; touch(b, T, who);
     const tickets = credit(b, T, right) + credit(b, H, right);
     if (right) b.shell = false;
     b.last = right;
-    return { dmg, tickets, why, broke };
+    return { dmg, raw, tickets, why, broke };
   }
   const canHelp = (b, H, T) => H.id !== T.id && st(b, H).helps < CFG.helpLimit;
 
   /* 全班齊答：依比對的隊數算傷害。 */
+  const volleyDmg = (b, right, total) => Math.round(CFG.base * CFG.volley * (total ? clamp(right / total, 0, 1) : 0) * (b.shell ? 0.6 : 1) * (b.stance ? CFG.stance[b.stance] : 1));
   const volley = (b, right, total) => {
-    const n = hit(b, CFG.base * 2 * (total ? clamp(right / total, 0, 1) : 0) * (b.shell ? 0.6 : 1) * (b.stance ? CFG.stance[b.stance] : 1));
+    const n = hit(b, volleyDmg(b, right, total));
     if (right > 0) b.shell = false;
     return n;
   };
@@ -382,7 +387,7 @@
     return 0;
   }
 
-  return { lineOf, finReady, finHit, MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
+  return { lineOf, finReady, finHit, finBoost, volleyDmg, MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
     drawHand, clueChance, callTeam, chargeOf, accuracy, classAccuracy, classPower, ease, damage, assist, resolve, freeSkip, skip, payDebt,
     proxyHit, canHelp, volley, endTurn, gacha, sacrifice, missionCards, applyMission, hit, heal, lampSteps, claimHome };
 });

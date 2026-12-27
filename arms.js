@@ -7,14 +7,14 @@
   const N = 64, TAU = Math.PI * 2;
   const ring = (n, f) => Array.from({ length: n + 1 }, (_, i) => f(i / n * TAU));
   const star = Array.from({ length: 6 }, (_, i) => { const a = -Math.PI / 2 + i * 2 * TAU / 5; return [Math.cos(a), Math.sin(a)]; });
-  /* power：傷害倍率；level：難度 1–6；far：寬容度，越大越好過；shape：要畫的圖形；loop：封閉圖形，從哪裡起筆都可以；line：直線，任何方向都算 */
+  /* dots：用手機時改成描點，依序碰亮 shape 的這幾點就完成（難的圖形憑感覺揮太難）。power：傷害倍率；level：難度 1–6；far：寬容度，越大越好過；shape：要畫的圖形；loop：封閉圖形，從哪裡起筆都可以；line：直線，任何方向都算 */
   const LIST = [
     { id: 'sword',  name: '短劍', power: 1,    level: 1, far: 0.95, figure: '一劃',   col: '#f7f7f2', shape: [[1, -1], [-1, 1]], line: true, tip: '劃一刀，直的、橫的、斜的都可以' },
     { id: 'axe',    name: '戰斧', power: 1.2,  level: 2, far: 0.57, figure: '勾形',   col: '#f0907a', shape: [[-0.8, -1], [0, 1], [0.8, -1]], tip: '劈下去，再提起來' },
     { id: 'ring',   name: '環刃', power: 1.4,  level: 3, far: 0.4, figure: '圓',     col: '#93c9e0', shape: ring(40, t => [Math.sin(t), -Math.cos(t)]), loop: true, tip: '繞一整圈，回到起點' },
-    { id: 'hammer', name: '雷錘', power: 1.65, level: 4, far: 0.58, figure: '閃電',   col: '#f2c94c', shape: [[-0.8, -1], [0.8, -1], [-0.8, 1], [0.8, 1]], tip: '橫、斜、橫，像 Z' },
-    { id: 'twin',   name: '雙刃', power: 2,    level: 5, far: 0.43, figure: '橫的 8', col: '#a8d694', shape: ring(48, t => [1.3 * Math.sin(t), 0.62 * Math.sin(2 * t)]), loop: true, tip: '左右各一圈，中間交叉' },
-    { id: 'brush',  name: '大筆', power: 2.5,  level: 6, far: 0.68, figure: '五角星', col: '#ffe9a6', shape: star, loop: true, tip: '一筆畫五條線' }
+    { id: 'hammer', name: '雷錘', power: 1.65, level: 4, far: 0.58, figure: '閃電',   col: '#f2c94c', shape: [[-0.8, -1], [0.8, -1], [-0.8, 1], [0.8, 1]], dots: [0, 1, 2, 3], tip: '橫、斜、橫，像 Z' },
+    { id: 'twin',   name: '雙刃', power: 2,    level: 5, far: 0.43, figure: '橫的 8', col: '#a8d694', shape: ring(48, t => [1.3 * Math.sin(t), 0.8 * Math.sin(2 * t)]), dots: [0, 6, 18, 30, 42, 48], loop: true, tip: '左右各一圈，中間交叉' },
+    { id: 'brush',  name: '大筆', power: 2.5,  level: 6, far: 0.68, figure: '五角星', col: '#ffe9a6', shape: star, dots: [0, 1, 2, 3, 4, 5], loop: true, tip: '一筆畫五條線' }
   ];
   const get = id => LIST.find(w => w.id === id) || null;
 
@@ -59,6 +59,25 @@
   }
   /* 封閉圖形常會畫過頭：後面三成裡離起點最近的地方，就當作收筆 */
   function trim(p) { const a = resample(p, 128); let k = 127, m = Math.hypot(a[127][0] - a[0][0], a[127][1] - a[0][1]); if (m < size(a) * 0.04) return p; for (let i = 126; i > 88; i--) { const d = Math.hypot(a[i][0] - a[0][0], a[i][1] - a[0][1]); if (d < m) { m = d; k = i; } } return m < size(a) * 0.3 ? a.slice(0, k + 1) : p; }
+  /* ---------- 描點：手機是游標，看著大螢幕依序碰亮光點 ----------
+     座標和範例一樣（最遠的點是 1）。reach：手轉多少弧度等於 1；near：離光點多近算碰到，卡住一秒後慢慢放寬到 far；edge：游標到這裡就停，往回轉馬上跟著回來 */
+  const TRACE = { reach: 0.28, near: 0.34, far: 0.52, edge: 1.2, zone: 0.07, wait: 9000, long: 30000 };
+  const guide = w => w.guide || (w.guide = (m => w.shape.map(q => [q[0] / m, q[1] / m]))(Math.max(...w.shape.flat().map(Math.abs))));
+  const dotsOf = w => w.dots.map(i => guide(w)[i]);
+  const reachOf = w => w.dots ? TRACE.reach : 0.36, zoneOf = w => w.dots ? TRACE.zone : 0.12;
+  /* 點 q 到線段 ab 的距離 */
+  const gap = (q, a, b) => { const x = b[0] - a[0], y = b[1] - a[1], L = x * x + y * y, k = L ? Math.max(0, Math.min(1, ((q[0] - a[0]) * x + (q[1] - a[1]) * y) / L)) : 0; return Math.hypot(q[0] - a[0] - x * k, q[1] - a[1] - y * k); };
+  /* 從第 n 點起，這一小段又碰亮了幾點 */
+  const touch = (d, n, a, b, near) => { while (n < d.length && gap(d[n], a, b) < (near || TRACE.near)) n++; return n; };
+  /* 描完的線有多準。全部碰到至少六成，越貼著範例越高 */
+  function traced(pts, w) {
+    const d = dotsOf(w), g = guide(w); let n = 0; for (let i = 1; i < pts.length; i++) n = touch(d, n, pts[i - 1], pts[i], TRACE.far + 0.02);
+    if (n < d.length) return 0.55 * n / d.length;
+    const p = resample(pts, 120), off = p.reduce((s, q) => { let m = 9; for (let i = 1; i < g.length; i++) m = Math.min(m, gap(q, g[i - 1], g[i])); return s + m; }, 0) / 120;
+    return Math.max(0.6, Math.min(1, 1 - (off - 0.05) / 0.45));
+  }
+  /* 手機揮的分數；air：用感應器 */
+  const score = (pts, id, air) => { const w = get(id), s = similarity(pts, id); return air && w && w.dots && pts.length > 1 ? Math.max(s, traced(pts, w)) : s; };
   const NEAR = 0.05; // 平均誤差小於 NEAR 算滿分，大於武器的 far 算零分
   /* 畫出的線和武器的圖形有多像，0–1 */
   function similarity(pts, id) {
@@ -90,7 +109,7 @@
     const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], all = [0, 1].map(k => ({ k, h: Math.hypot(first[k][0], first[k][1]) })).filter(c => c.h > 0.35).sort((a, b) => b.h - a.h);
     all.forEach(c => { const f = [first[c.k][0] / c.h, first[c.k][1] / c.h, 0]; c.c = first.map(a => dot(f, a)); c.az = Math.atan2(f[1], f[0]); c.x = 0; c.lo = c.hi = 0; c.pts = [[0, 0]]; });
     let cur = all[0];
-    return { get pts() { return cur.pts; }, add(a) {
+    return { get pts() { return cur.pts; }, last: first, add(a) { this.last = a;
       for (const c of all) {
         const v = [0, 1, 2].map(i => c.c[0] * a[0][i] + c.c[1] * a[1][i] + c.c[2] * a[2][i]), az = Math.atan2(v[1], v[0]); let s = az - c.az; if (s > Math.PI) s -= TAU; if (s < -Math.PI) s += TAU;
         c.az = az; c.x -= s; const y = Math.asin(Math.max(-1, Math.min(1, v[2]))); c.lo = Math.min(c.lo, y); c.hi = Math.max(c.hi, y); const e = c.pts[c.pts.length - 1]; c.nu = !dead || Math.hypot(c.x - e[0], -y - e[1]) > dead; if (c.nu) c.pts.push([c.x, -y]);
@@ -102,11 +121,11 @@
   const MIN = 0.2; // 揮動範圍小於約 11 度，當作沒揮
 
   /* 去手抖：手慢時抹平，揮快時緊跟（One Euro 濾波）。輸入輸出都是 aims */
-  function steady() {
+  function steady(slow) {
     let v = null, d = null, t0 = 0; const k = (hz, dt) => 1 - Math.exp(-TAU * hz * dt);
     return (a, t) => {
       if (!v) { v = a.map(q => q.slice()); d = a.map(() => [0, 0, 0]); t0 = t; return v; } const dt = Math.min(0.1, Math.max(0.004, (t - t0) / 1000)); t0 = t;
-      v = v.map((o, i) => { d[i] = d[i].map((e, j) => e + ((a[i][j] - o[j]) / dt - e) * k(1.5, dt)); const h = k(0.9 + 1.5 * Math.hypot(...d[i]), dt), q = o.map((e, j) => e + (a[i][j] - e) * h), L = Math.hypot(...q) || 1; return q.map(e => e / L); });
+      v = v.map((o, i) => { d[i] = d[i].map((e, j) => e + ((a[i][j] - o[j]) / dt - e) * k(1.5, dt)); const h = k((slow || 0.9) + 1.5 * Math.hypot(...d[i]), dt), q = o.map((e, j) => e + (a[i][j] - e) * h), L = Math.hypot(...q) || 1; return q.map(e => e / L); });
       return v;
     };
   }
@@ -117,7 +136,7 @@
      add(aims, 毫秒) 回傳：aim 還沒畫（s 階段、k 停穩進度、p 離圓心多遠）；ready；start；pt（close 收招進度，reset 整條重畫）；again 認不出來，不算數，重新停穩；done（pts）；out 太久沒動 */
   const AUTO = { good: 0.72, some: 0.35, hold: 500, zone: 0.12, still: 0.05, shut: 420, quit: 900, long: 10000, idle: 30000 };
   function catcher(id) {
-    const w = get(id), clear = steady(), off = q => Math.hypot(q[0], q[1]);
+    const w = get(id), clear = steady(w && w.dots ? 2.2 : 0), Z = zoneOf(w),  off = q => Math.hypot(q[0], q[1]);
     let st = 'calm', since = null, tr = null, rest = null, restT = 0, begun = 0, checked = 0, best = null, up = 0, stops = [];
     const tip = () => tr.pts[tr.pts.length - 1], anchor = (a, t) => { tr = tracker(a, 0.012); rest = [0, 0]; restT = t; };
     /* 停了多久：離上次停的地方超過 still 就重新算 */
@@ -128,6 +147,18 @@
       const p = tr.pts, n = p.length; let b = best || { s: 0, pts: p }; const heads = [...new Set([0, 0.08, 0.16, 0.24, 0.32].map(k => Math.floor(n * k)).concat(stops.filter(i => i < n * 0.6)))];
       for (const i of heads) for (const k of [1, 0.92, 0.84, 0.76, 0.68, 0.6]) { const q = p.slice(i, Math.ceil(n * k)); if (size(q) < MIN) continue; const s = similarity(q, id); if (s > b.s + 0.02) b = { s, pts: q }; }
       return b;
+    };
+    /* 描點：游標從第一個光點出發 */
+    let line = [], hit = 0, from = [0, 0], near = TRACE.near; const D = w.dots ? dotsOf(w) : null;
+    const step = q => { const e = line[line.length - 1], c = v => Math.max(-TRACE.edge, Math.min(TRACE.edge, v)), n = [c(e[0] + (q[0] - from[0]) / TRACE.reach), c(e[1] + (q[1] - from[1]) / TRACE.reach)]; from = q; line.push(n); hit = touch(D, hit, e, n, near); };
+    const replay = p => { line = [D[0].slice()]; hit = 1; from = p[0]; p.slice(1).forEach(step); };
+    const trace = (r, h, t) => {
+      const was = hit; if (!r.reset) near = Math.min(TRACE.far, TRACE.near + Math.max(0, t - up - 1000) / 1000 * 0.12); if (r.reset) { near = TRACE.near; replay(tr.pts); hit = Math.max(hit, was); } else r.p.forEach(step); if (hit > was) up = t;
+      if (hit >= D.length) return end({ pts: line, s: traced(line, w) });
+      // 不看光點、一口氣揮完也算
+      if (h > 600 && t - checked > 200) { checked = t; best = null; const z = whole(); if (z.s > 0.72) { const m = mid(z.pts), k = 2 / size(m); return end({ pts: m.map(q => [q[0] * k, q[1] * k]), s: z.s }); } }
+      if (t - up > TRACE.wait || t - begun > TRACE.long) { const small = hit < 2; calm(tr.last, t); return { e: 'again', small }; }
+      return { e: 'pt', p: r.reset ? line.slice() : line.slice(line.length - r.p.length), reset: r.reset, close: 0, n: hit };
     };
     const end = b => { st = 'done'; return { e: 'done', pts: b.pts, s: b.s }; };
     return { get state() { return st; }, add(raw, t) {
@@ -140,10 +171,11 @@
       const r = tr.add(a), h = held(t), p = tr.pts;
       if (st === 'ready') {
         if (t - since > AUTO.idle) { st = 'out'; return { e: 'out' }; }
-        if (off(tip()) < AUTO.zone) { if (h > 700 && off(tip()) > 0.03) anchor(a, t); return { e: 'aim', s: 'ready', k: 1, p: tip().slice() }; }
+        if (off(tip()) < Z) { if (h > 700 && off(tip()) > 0.03) anchor(a, t); return { e: 'aim', s: 'ready', k: 1, p: tip().slice() }; }
         // 出圈了：線從圓心開始，圈內的晃動不要
-        let i = p.length - 1; while (i > 0 && off(p[i]) > 0.035) i--; p.splice(0, i); p[0] = [0, 0]; st = 'draw'; begun = checked = up = t; return { e: 'start', p: p.slice() };
+        let i = p.length - 1; while (i > 0 && off(p[i]) > 0.035) i--; p.splice(0, i); p[0] = [0, 0]; st = 'draw'; begun = checked = up = t; if (w.dots) { replay(p); return { e: 'start', p: line.slice(), n: hit }; } return { e: 'start', p: p.slice() };
       }
+      if (w.dots) return trace(r, h, t);
       const back = { e: 'pt', p: r.p, reset: r.reset, close: 0 }; if (r.reset) best = null;
       const good = best && best.s >= AUTO.good, lim = good ? AUTO.shut : AUTO.quit; if (h > 140) back.close = Math.min(1, (h - 140) / (lim - 140));
       if (h < lim && t - checked < 80) return back; checked = t; const big = size(p) >= MIN;
@@ -167,13 +199,13 @@
 
   /* 畫板：底下是圖形範例和跑動的光點，上面是畫出來的線。o.done(pts)：手指或滑鼠畫完；o.start()：開始畫。 */
   function Pad(cv, o) {
-    o = o || {}; const c = cv.getContext('2d'); let w = LIST[0], raw = [], live = false, box = null, id = null, off = false, aim = null, shut = 0, done = 0; const t0 = performance.now();
+    o = o || {}; const c = cv.getContext('2d'); let w = LIST[0], raw = [], live = false, box = null, id = null, off = false, aim = null, lit = 0, litAt = 0, shut = 0, done = 0; const t0 = performance.now();
     const fit = () => { const r = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight; if (cv.width !== Math.round(W * r) || cv.height !== Math.round(H * r)) { cv.width = Math.round(W * r); cv.height = Math.round(H * r); } c.setTransform(r, 0, 0, r, 0, 0); return [W, H]; };
     const line = p => { c.beginPath(); p.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.stroke(); };
     /* 感應器的線：從範例的起點出發，大小固定；快出框才縮。定格後置中，和範例疊在一起比 */
-    const REACH = 0.36, soft = p => { if (p.length < 3) return line(p); c.beginPath(); c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2); c.lineTo(...p[p.length - 1]); c.stroke(); };
+    const soft = p => { if (p.length < 3) return line(p); c.beginPath(); c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2); c.lineTo(...p[p.length - 1]); c.stroke(); };
     const place = (W, H, S, g) => {
-      if (box === 'px') return raw; const b = q => { const x = q.map(e => e[0]), y = q.map(e => e[1]); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; };
+      if (box === 'px') return raw; if (w.dots) return smooth(raw).map(q => [W / 2 + q[0] * S, H / 2 + q[1] * S]); const REACH = reachOf(w), b = q => { const x = q.map(e => e[0]), y = q.map(e => e[1]); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; };
       if (done) { const [l, r, u, d] = b(raw), k = S * 2 / Math.max(r - l, d - u, 0.01); return iron(raw).map(q => [W / 2 + (q[0] - (l + r) / 2) * k, H / 2 + (q[1] - (u + d) / 2) * k]); }
       const v = iron(raw), p = v.map(q => [g[0] + (q[0] - raw[0][0]) * S / REACH, g[1] + (q[1] - raw[0][1]) * S / REACH]), [l, r, u, d] = b(p), m = S * 0.2, k = Math.min(1, (W - 2 * m) / (r - l || 1), (H - 2 * m) / (d - u || 1)), sh = (lo, hi, L) => Math.max(m - lo * k, Math.min(L - m - hi * k, 0));
       return p.map(q => [q[0] * k + sh(l, r, W), q[1] * k + sh(u, d, H)]);
@@ -184,11 +216,18 @@
       const g = resample(w.shape, 90).map(q => [W / 2 + q[0] / m * S, H / 2 + q[1] / m * S]), k = (performance.now() - t0) / 1900 % 1.25;
       c.globalAlpha = raw.length && !done ? 0.3 : 0.42; c.strokeStyle = w.col; c.lineWidth = S * 0.09; c.setLineDash([S * 0.02, S * 0.17]); line(g); c.setLineDash([]);
       if (!raw.length && !(aim && aim.s === 'calm')) { const i = Math.min(89, Math.floor(k * 90)); c.globalAlpha = aim ? 0.5 : 0.9; c.lineWidth = S * 0.05; line(g.slice(Math.max(0, i - 16), i + 1)); c.fillStyle = '#fffdf4'; c.beginPath(); c.arc(...g[i], S * 0.06, 0, TAU); c.fill(); }
+      if (w.dots && box !== 'px' && (aim || raw.length) && !done) { // 光點：碰過的變實心，下一個會閃
+        const n = raw.length ? lit : 1; c.textAlign = 'center'; c.textBaseline = 'middle'; const same = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.1, D = dotsOf(w);
+        D.forEach((q, i) => { if (i !== n && D.some((z, j) => j !== i && same(z, q) && (j === n || j > i && n > i))) return; // 同一個位置只畫接下來要碰的那個
+          const x = W / 2 + q[0] * S, y = H / 2 + q[1] * S, on = i < n, next = i === n, pop = on && i === n - 1 ? Math.max(0, 1 - (performance.now() - litAt) / 300) : 0, R = S * (next ? 0.17 + 0.03 * Math.sin(performance.now() / 130) : 0.11 + 0.12 * pop);
+          c.globalAlpha = next || on ? 1 : 0.55; c.fillStyle = on ? w.col : '#10211b'; c.strokeStyle = next ? '#fffdf4' : w.col; c.lineWidth = S * (next ? 0.05 : 0.025); c.beginPath(); c.arc(x, y, R, 0, TAU); c.fill(); c.stroke();
+          if (!on) { c.fillStyle = next ? '#fffdf4' : w.col; c.font = `900 ${Math.round(S * (next ? 0.2 : 0.14))}px sans-serif`; c.fillText(i + 1, x, y + S * 0.01); } });
+      }
       if (raw.length) {
-        const p = place(W, H, S, g[0]), e = p[p.length - 1], lit = done ? Math.max(0, 1 - (performance.now() - done) / 500) : 0; c.strokeStyle = w.col; c.globalAlpha = 0.3 + 0.5 * lit; c.lineWidth = S * (0.16 + 0.2 * lit); soft(p); c.globalAlpha = 1; c.lineWidth = S * 0.06; soft(p); c.strokeStyle = '#fffdf4'; c.lineWidth = S * 0.022; soft(p);
+        const p = place(W, H, S, g[0]), e = p[p.length - 1], glow = done ? Math.max(0, 1 - (performance.now() - done) / 500) : 0; c.strokeStyle = w.col; c.globalAlpha = 0.3 + 0.5 * glow; c.lineWidth = S * (0.16 + 0.2 * glow); soft(p); c.globalAlpha = 1; c.lineWidth = S * 0.06; soft(p); c.strokeStyle = '#fffdf4'; c.lineWidth = S * 0.022; soft(p);
         if (box === 'air' && !done) { c.fillStyle = '#fffdf4'; c.beginPath(); c.arc(...e, S * 0.055, 0, TAU); c.fill(); if (shut > 0) { c.lineWidth = S * 0.05; c.strokeStyle = '#7fd08a'; circle(...e, S * 0.17, shut); } }
       } else if (aim) { // 起點圓圈：停穩時轉滿，變綠就可以揮
-        const go = aim.s === 'ready', [x, y] = g[0], R = S * AUTO.zone / REACH; c.globalAlpha = 0.35; c.lineWidth = S * 0.03; c.strokeStyle = '#fffdf4'; circle(x, y, R, 1); c.globalAlpha = 1; c.lineWidth = S * 0.06; c.strokeStyle = go ? '#7fd08a' : '#f2c94c'; circle(x, y, R * (go ? 1 + 0.06 * Math.sin(performance.now() / 120) : 1), aim.k);
+        const go = aim.s === 'ready', [x, y] = g[0], REACH = reachOf(w), R = S * zoneOf(w) / REACH; c.globalAlpha = 0.35; c.lineWidth = S * 0.03; c.strokeStyle = '#fffdf4'; circle(x, y, R, 1); c.globalAlpha = 1; c.lineWidth = S * 0.06; c.strokeStyle = go ? '#7fd08a' : '#f2c94c'; circle(x, y, R * (go ? 1 + 0.06 * Math.sin(performance.now() / 120) : 1), aim.k);
         c.fillStyle = '#fffdf4'; c.beginPath(); c.arc(x + aim.p[0] * S / REACH, y + aim.p[1] * S / REACH, S * 0.07, 0, TAU); c.fill();
       }
       c.globalAlpha = 1; requestAnimationFrame(draw);
@@ -196,8 +235,8 @@
     const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.clientWidth / r.width, (e.clientY - r.top) * cv.clientHeight / r.height]; };
     const api = {
       set: x => { w = x; api.clear(); }, clear: () => { if (id == null) { raw = []; box = null; aim = null; shut = done = 0; } }, stop: () => { off = true; },
-      feed: p => { if (box !== 'air') { raw = []; box = 'air'; } raw.push(...p); if (raw.length > 1500) raw.splice(0, raw.length - 1500); }, begin: () => { raw = []; box = 'air'; id = null; aim = null; shut = done = 0; },
-      aim: x => { if (id != null) return; raw = []; box = null; done = shut = 0; aim = x; }, close: k => { shut = k; }, finish: p => { api.begin(); raw = p.slice(); done = performance.now(); }, get points() { return raw; }, get size() { return [cv.clientWidth, cv.clientHeight]; }
+      feed: p => { if (box !== 'air') { raw = []; box = 'air'; } raw.push(...p); if (raw.length > 1500) raw.splice(0, raw.length - 1500); }, begin: () => { raw = []; box = 'air'; id = null; aim = null; shut = done = 0; lit = 1; }, step: n => { if (n > lit) litAt = performance.now(); lit = n; },
+      aim: x => { if (id != null) return; raw = []; box = null; done = shut = 0; aim = x; }, close: k => { shut = k; }, finish: (p, a) => { api.begin(); if (w.dots && a === 0) { const m = mid(p), k = 2 / size(m); p = m.map(q => [q[0] * k, q[1] * k]); } raw = p.slice(); done = performance.now(); }, get points() { return raw; }, get size() { return [cv.clientWidth, cv.clientHeight]; }
     };
     if (o.done) {
       cv.onpointerdown = e => { if (e.button || id != null || (o.ok && !o.ok())) return; e.preventDefault(); id = e.pointerId; cv.setPointerCapture(id); raw = [at(e)]; box = 'px'; aim = null; shut = done = 0; if (o.start) o.start(); };
@@ -207,5 +246,5 @@
     draw(); return api;
   }
 
-  return { LIST, get, N, resample, len, size, similarity, force, grade, aims, tracker, catcher, steady, iron, MIN, clean, path, icon, Pad };
+  return { LIST, get, N, resample, len, size, similarity, score, guide, dotsOf, TRACE, force, grade, aims, tracker, catcher, steady, iron, MIN, clean, path, icon, Pad };
 });
