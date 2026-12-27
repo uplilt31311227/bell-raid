@@ -266,7 +266,7 @@
       // 前幾堂答錯的題排前面，其餘打散
       // 有人在家卡住的題最優先
       const m0 = k.missed[l.id] || (k.missed[l.id] = []), stuck = ((k.stuck || {})[l.id] || []).filter(n => l.qs[n]); if (k.stuck) delete k.stuck[l.id]; stuck.forEach(n => { if (!m0.includes(n)) m0.push(n); });
-      const miss = m0.filter(n => !stuck.includes(n)), rest = R.shuffle(l.qs.map((_, n) => n).filter(n => !m0.includes(n)), rnd);
+      const miss = m0.filter(n => !stuck.includes(n)), rest = freshFirst(k, l).filter(n => !m0.includes(n));
       const order = [...R.shuffle(stuck, rnd), ...R.shuffle(miss, rnd)]; order.forEach((m, n) => rest.splice(Math.min(rest.length, n * 2 + 1), 0, m));
       seats().forEach(R.startSession);
       s = k.battles[l.id] = { b: R.newBattle(k.questions, carry, R.classAccuracy(seats()), R.classPower(seats()) * (k.ease || 1), { mode: save.fail || 'std', par: R.parOf(k.grd), ratio, fin: save.fin !== false }), again: !!lost, order: rest, stuck, requeue: [], used: 0, plan: k.questions, day, stats: { right: 0, total: 0, best: 0, miss: [] } };
@@ -360,16 +360,20 @@
   }
   async function doUndo() { if (!undo || busy) return; busy = true; try { await restore(undo); } catch (err) { console.error(err); shut(); toast('這一步出了問題，進度已保留，請再按一次'); } finally { busy = false; } }
 
-  /* 出題：到期的錯題先出，再照順序；全部出完就重新洗牌。 */
+  /* 班上沒做過的題先出，才練得完整課。seen 是這班在這一課做過的題號。 */
+  const seenOf = (k, l) => { const a = k.seen || (k.seen = {}); return Array.isArray(a[l.id]) ? a[l.id] : (a[l.id] = []); };
+  const markSeen = qi => { const a = seenOf(K(), cur); if (!a.includes(qi)) a.push(qi); };
+  const freshFirst = (k, l) => { const a = seenOf(k, l), all = R.shuffle(l.qs.map((_, n) => n), rnd); return [...all.filter(n => !a.includes(n)), ...all.filter(n => a.includes(n))]; };
+  /* 出題：到期的錯題先出，再照順序；全部出完就重排，一樣是沒做過的先。 */
   function nextQ() {
     const i = B.requeue.findIndex(x => x.at <= bt().q);
     if (i >= 0) return B.requeue.splice(i, 1)[0].q;
-    if (!B.order.length) B.order = R.shuffle(cur.qs.map((_, n) => n), rnd);
+    if (!B.order.length) B.order = freshFirst(K(), cur);
     return B.order.shift();
   }
   function record(qi, right) {
     const k = K(), m = k.missed[cur.id] || (k.missed[cur.id] = []), at = m.indexOf(qi);
-    B.stats.total++;
+    B.stats.total++; markSeen(qi);
     if (right) { B.stats.right++; if (at >= 0) m.splice(at, 1); }
     else { if (at < 0) m.push(qi); if (!B.stats.miss.includes(qi)) B.stats.miss.push(qi); if (!B.requeue.some(x => x.q === qi)) B.requeue.push({ q: qi, at: bt().q + 4 }); }
   }
@@ -570,7 +574,7 @@
     const all = teams(), { n, dealt } = B.claw, m = K().missed[cur.id] || (K().missed[cur.id] = []); if (!all.length) return;
     const qs = B.stats.miss.slice(0, n); for (let i = 0; qs.length < n && i < 40; i++) { const q = nextQ(); if (!qs.includes(q)) qs.push(q); }
     for (const qi of qs) {
-      const { ok } = await question(cur, qi, { volley: true, who: '搶回戰果', others: all }), good = ok.length * 2 >= all.length, at = B.stats.miss.indexOf(qi);
+      const { ok } = await question(cur, qi, { volley: true, who: '搶回戰果', others: all }), good = ok.length * 2 >= all.length, at = B.stats.miss.indexOf(qi); markSeen(qi);
       if (good) { if (at >= 0) B.stats.miss.splice(at, 1); const d = R.clawBack(bt(), dealt, 3); S.sfx('level'); toast(`搶回 ${d} 點傷害，牠剩 ${bt().hp} 血`); } else { if (at < 0) B.stats.miss.push(qi); if (!m.includes(qi)) m.push(qi); toast('還不熟，下一堂會再遇到'); }
       B.claw.n--; store();
     }
@@ -667,7 +671,7 @@
       <div class="cols"><div class="hw"><p class="label">任務碼</p><div class="code">${code}</div><p>學生打開「回家練習」，輸入任務碼和座號。班上常錯的題會排在前面。</p>${url ? `<p class="label url">${esc(url)}</p>` : ''}<button class="btn box" data-v="share">新增到 Google Classroom</button></div>
       <div class="hw"><p class="label">收回報碼。整段貼上也可以，會自動找出碼</p><div class="field"><textarea id="hw" rows="4" placeholder="ABCD-EFGH"></textarea></div><div class="row" style="margin-top:.7em"><button class="btn box main" data-v="in">收下</button><button class="btn box" data-v="paper">沒有碼，點座號登記</button></div><p style="margin-top:.7em">${(k.lamps || []).length ? `<b class="tag">現在有 ${k.lamps.length} 盞燈</b>，下次開戰時，每一隊蓄力 +${R.lampSteps(k.lamps.length, k.size) * R.CFG.chargeStep * 100}%。` : '還沒有燈。收到回報後，下次開戰時全班一起蓄力。'}</p></div></div>
       <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">返回</button></div></div>`, { esc: true, on: v => {
-      if (v === 'share') { if (!url) toast('要用網頁版才能派作業，學生打不開這台電腦裡的檔案'); else open(GC.shareURL({ url, title: `回家練習：〈${l.title}〉`, body: `打開連結，填自己的座號，答對十題。\n做完把 8 個字的回報碼貼在這份作業的「私人留言」。\n任務碼：${code}` }), '_blank', 'noopener'); return false; }
+      if (v === 'share') { if (!url) toast('要用網頁版才能派作業，學生打不開這台電腦裡的檔案'); else open(GC.shareURL({ url, title: `回家練習：〈${l.title}〉`, body: `打開連結，填自己的座號，答對十題。\n做完把 10 個字的回報碼貼在這份作業的「私人留言」。\n任務碼：${code}` }), '_blank', 'noopener'); return false; }
       if (v === 'in') homework.text = $('#hw').value; } });
     if (!v) return title();
     if (v[0] === 'l') k.homeL = +v.slice(1);
