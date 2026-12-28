@@ -32,6 +32,19 @@ window.UI = (function () {
     await wait(1450);
   }
 
+  /* 魔王登場：全螢幕動畫加配音。圖壞了就退回原本的橫幅，不擋遊戲。 */
+  const act = (key, name, sub) => ({ img: `cutin/${key}.webp`, title: name, sub, soft: FX.calm() });
+  const stageOf = () => $('#cutin') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'cutin' }));
+  function rehearse(key, name, sub) { S.load(key); return CutIn.warm(stageOf(), act(key, name, sub)).catch(() => {}); }
+  async function entrance(key, name, sub) {
+    let hush; const slow = setTimeout(CutIn.skip, 4000); // 網路太慢、圖一直沒來就放棄動畫
+    try {
+      const skipped = await CutIn.play(stageOf(), { ...act(key, name, sub), start: soft => { clearTimeout(slow); hush = S.clip(key, soft ? { from: .84, gain: .5 } : {}); } });
+      if (hush) { if (skipped) hush(); return; } // 播完讓尾音自然收，跳過才收聲
+    } catch (e) { console.warn(e); }
+    clearTimeout(slow); S.sfx('roar'); return banner(name, sub);
+  }
+
   /* 對話框：按下有 data-v 的按鈕就回傳它的值。 */
   function ask(html, o) {
     o = o || {};
@@ -566,5 +579,5 @@ window.UI = (function () {
     }, cues);
   }
 
-  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, get calm() { return FX.calm(); }, intensity, pulse, gain, heat, prize, timeline, skip, tier, sure, cardHTML, digits, scene, center, blow, signal, showEffect, incoming, relic, hp };
+  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, entrance, rehearse, ask, glide, get calm() { return FX.calm(); }, intensity, pulse, gain, heat, prize, timeline, skip, tier, sure, cardHTML, digits, scene, center, blow, signal, showEffect, incoming, relic, hp };
 })();

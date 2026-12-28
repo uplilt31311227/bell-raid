@@ -457,6 +457,7 @@
       const n = (k.lamps || []).length; if (n) { s.lamps = n; k.lamps = []; teams().forEach(T => { R.st(s.b, T).charge = R.lampSteps(n, k.size) * R.CFG.chargeStep; }); }
     }
     B = s; B.l = undefined; cur = l; undo = null; held = {}; store();
+    if (!B.used && !B.shown) UI.rehearse(l.key, l.boss, l.epithet);
     S.music('battle', 0); pt.setAmbient(l.ambient); $('#bg').style.cssText = cut(ART['bg' + l.key]) + ';opacity:.6';
     const sy = STORY[l.key], fresh = sy && !told(l.key + 'open') && !B.used;
     if (fresh) {
@@ -467,7 +468,12 @@
     boss.load(RAW['b' + l.key], l.tint, true); $('#stage').classList.remove('off'); battleUI();
     UI.heat(B.streak || 0);
     if (B.pending) return finish();
-    busy = true; S.sfx('roar'); FX.shake($('#stage'), 10); await banner(l.boss, B.again && !B.used ? N('undo') + N('heart', bt().hp) : bt().hp < bt().max && !B.used ? N('heart', bt().hp) : esc(l.epithet), 1); if (B.lamps && !B.used && !B.lit) { B.lit = 1; store(); S.sfx('level'); for (let i = 0; i < B.lamps; i++) setTimeout(() => pt.burst(innerWidth * (0.12 + 0.76 * (i + 0.5) / B.lamps), innerHeight * (0.72 + rnd() * 0.08), 16, { kind: 'star', r: 3, v: 130, g: -40, life: 1.4, cols: ['#f2c94c', '#fff6d6'] }), i * 70); await banner(`${B.lamps} 盞燈亮著`, N('all') + N('bolt', `+${Math.round(R.lampSteps(B.lamps, k.size) * R.CFG.chargeStep * 100)}%`), 1); }
+    busy = true;
+    // 每堂開場播一次登場動畫，同一堂重開只出橫幅。接著打的，再報一次剩多少血
+    const left = B.again ? N('undo') + N('heart', bt().hp) : bt().hp < bt().max ? N('heart', bt().hp) : '';
+    const first = !B.used && !B.shown;
+    if (first) { B.shown = 1; store(); await UI.entrance(l.key, l.boss, l.epithet); }
+    if (!first || left) { S.sfx('roar'); FX.shake($('#stage'), 10); await banner(l.boss, !B.used && left || esc(l.epithet), 1); } if (B.lamps && !B.used && !B.lit) { B.lit = 1; store(); S.sfx('level'); for (let i = 0; i < B.lamps; i++) setTimeout(() => pt.burst(innerWidth * (0.12 + 0.76 * (i + 0.5) / B.lamps), innerHeight * (0.72 + rnd() * 0.08), 16, { kind: 'star', r: 3, v: 130, g: -40, life: 1.4, cols: ['#f2c94c', '#fff6d6'] }), i * 70); await banner(`${B.lamps} 盞燈亮著`, N('all') + N('bolt', `+${Math.round(R.lampSteps(B.lamps, k.size) * R.CFG.chargeStep * 100)}%`), 1); }
     if (fresh) await choose(sy, l.key); if (!bt().brink && R.finReady(bt())) { bt().hp = R.lineOf(bt()); await brink(); } /* 舊存檔可能已經低於兩成 */ if (B.used >= B.plan) return lastCall(); if (bt().vote) await vote(); busy = false; say(R.pick(l.lines, rnd)); battleUI();
   }
   let cur = null;

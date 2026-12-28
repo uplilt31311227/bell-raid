@@ -248,6 +248,7 @@ button.card:active{transform:scale(.96)}
 .banner{position:absolute;left:0;right:0;top:36%;text-align:center;padding:.35em;font:900 4.6em/1.2 var(--serif);letter-spacing:.2em;background:linear-gradient(90deg,transparent,#000e 25% 75%,transparent);animation:ban 1.7s forwards}
 .banner small{display:block;font:500 .32em/1.5 var(--sans);letter-spacing:.05em;color:var(--dim)}
 @keyframes ban{0%{opacity:0;transform:translateX(-12%)}15%,78%{opacity:1;transform:none}100%{opacity:0;transform:translateX(12%)}}
+#cutin{position:fixed;inset:0;z-index:45;pointer-events:none}#cutin:empty{display:none}
 #toast{position:fixed;left:50%;bottom:17vh;transform:translateX(-50%);z-index:50;background:#000e;border-radius:.5em;padding:.6em 1.3em;font-size:1.2em;opacity:0;transition:opacity .25s;pointer-events:none;max-width:90vw;text-align:center}
 #toast.show{opacity:1}
 

@@ -1,7 +1,7 @@
 /* 配樂與音效：全部即時合成，沒有外部音檔。 */
 (function () {
   'use strict';
-  let ac, master, musicBus, sfxBus, reverb, timer = null, step = 0, nextT = 0, mode = 'off', heat = 0, motif = [];
+  let ac, master, out, musicBus, sfxBus, reverb, timer = null, step = 0, nextT = 0, mode = 'off', heat = 0, motif = [];
   const vol = { music: 0.5, sfx: 0.8 };
   const cache = {};
   const SCALE = [0, 3, 5, 7, 10]; // 小調五聲
@@ -32,7 +32,7 @@
     // 壓縮器來不及反應的瞬間峰值也留 6% 餘裕，正常音量區維持線性。
     const ceiling = ac.createWaveShaper();
     ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.max(-.94, Math.min(.94, i / 1024 - 1)));
-    master.connect(comp).connect(ceiling).connect(ac.destination);
+    master.connect(comp).connect(ceiling).connect(ac.destination); out = ceiling;
     musicBus = ac.createGain(); musicBus.gain.value = vol.music; musicBus.connect(master);
     sfxBus = ac.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
     const len = ac.sampleRate * 2.2, ir = ac.createBuffer(2, len, ac.sampleRate);
@@ -223,5 +223,21 @@
   for (const name of Object.keys(combat)) FX[name] = (t, strength) => battleSound(name, t, strength);
   function sfx(name, arg) { if (!ac || !FX[name] || vol.sfx <= 0) return; try { FX[name](ac.currentTime + 0.005, arg); } catch (e) { console.warn('sfx', name, e); } }
   function setVol(k, v) { vol[k] = v; if (ac) (k === 'music' ? musicBus : sfxBus).gain.setTargetAtTime(v, ac.currentTime, 0.05); }
-  window.Sound = { prepare, init, sfx, music, setVol, vol, names: Object.keys(FX), combat: Object.keys(combat) };
+  /* 魔王登場的配音（CUTIN_SOUND，實錄素材混成一條）。已經混好，繞過壓縮器；播放時配樂讓開。回傳停止函式。 */
+  const clips = {};
+  function load(key) {
+    const src = window.CUTIN_SOUND && CUTIN_SOUND[key], c = ac || prepared; if (!src || !c) return Promise.resolve();
+    return clips[key] ||= (async () => { const b = atob(src.split(',')[1]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return c.decodeAudioData(u.buffer); })().catch(e => { delete clips[key]; console.warn('clip', key, e); });
+  }
+  function clip(key, { from = 0, gain = 1 } = {}) {
+    let src, g, dead = false; const t0 = ac && ac.currentTime;
+    if (ac && vol.sfx > 0) load(key).then(buf => {
+      if (!buf || dead) return; const t = ac.currentTime, late = t - t0;
+      src = ac.createBufferSource(); g = ac.createGain(); src.buffer = buf; g.gain.value = vol.sfx * gain; src.connect(g).connect(out);
+      src.start(t, from + late); const end = t + buf.duration - from - late;
+      musicBus.gain.setTargetAtTime(vol.music * .2, t, .05); musicBus.gain.setTargetAtTime(vol.music, end - .7, .3);
+    });
+    return () => { if (dead) return; dead = true; if (!src) return; const t = ac.currentTime; g.gain.setTargetAtTime(0, t, .05); src.stop(t + .4); musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(vol.music, t, .15); };
+  }
+  window.Sound = { prepare, load, clip, init, sfx, music, setVol, vol, names: Object.keys(FX), combat: Object.keys(combat) };
 })();

@@ -679,6 +679,7 @@
       window.requestIdleCallback?.(() => {
         if (!chart.isConnected || chart.classList.contains('chosen') || getComputedStyle($('#stage')).opacity !== '0') return;
         if (boss.resize?.(true)) requestAnimationFrame(prepareStage);
+        else if (run.floor === 6) UI.rehearse(foeL.key, foeL.boss, foeL.epithet); // 下一格就是魔王，先備好登場動畫
       });
     }
     const max = view.scrollHeight - view.clientHeight;
@@ -945,7 +946,8 @@
       busy = false; return ui();
     }
     B.asking = true; checkpoint();
-    S.sfx('roar'); await banner(T.FOES[id].name, big ? foeL.epithet : n.type === 'elite' ? N('star', '小物') : '', !big);
+    if (big) await UI.entrance(id, foeL.boss, foeL.epithet);
+    else { S.sfx('roar'); await banner(T.FOES[id].name, n.type === 'elite' ? N('star', '小物') : '', true); }
     return turn();
   }
   const say = m => [m.a ? `攻擊 ${m.a}${m.x > 1 ? `，連續 ${m.x} 次` : ''}` : '', m.d ? `長出 ${m.d} 點護甲` : '', m.s ? `變強，之後攻擊 +${m.s}` : '', m.h ? `回復 ${m.h}` : '', m.w ? '讓你下回合少抽一張' : ''].filter(Boolean).join('；');
