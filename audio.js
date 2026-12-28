@@ -7,11 +7,25 @@
   const SCALE = [0, 3, 5, 7, 10]; // 小調五聲
   const note = (deg, root) => (root || 110) * Math.pow(2, (SCALE[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5)) / 12);
 
+  // 首頁閒置時先建好音訊圖。點擊才交給 music / sfx，避免提前排音。
+  let prepared;
+  function prepare() {
+    if (ac || prepared) return;
+    prepared = build();
+  }
   function init() {
     if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+    ac = prepared || build();
+    if (prepared) {
+      prepared = null;
+      musicBus.gain.value = vol.music; sfxBus.gain.value = vol.sfx;
+      if (ac.state === 'suspended') ac.resume();
+    }
+  }
+  function build() {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return;
-    ac = new C();
+    const ac = new C();
     const comp = ac.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 10; comp.attack.value = .002;
     master = ac.createGain(); master.gain.value = 0.75;
@@ -29,6 +43,7 @@
     const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     cache.noise = nb;
+    return ac;
   }
 
   /* 撥弦（Karplus–Strong），每個音高算一次就存起來。 */
@@ -208,5 +223,5 @@
   for (const name of Object.keys(combat)) FX[name] = (t, strength) => battleSound(name, t, strength);
   function sfx(name, arg) { if (!ac || !FX[name] || vol.sfx <= 0) return; try { FX[name](ac.currentTime + 0.005, arg); } catch (e) { console.warn('sfx', name, e); } }
   function setVol(k, v) { vol[k] = v; if (ac) (k === 'music' ? musicBus : sfxBus).gain.setTargetAtTime(v, ac.currentTime, 0.05); }
-  window.Sound = { init, sfx, music, setVol, vol, names: Object.keys(FX), combat: Object.keys(combat) };
+  window.Sound = { prepare, init, sfx, music, setVol, vol, names: Object.keys(FX), combat: Object.keys(combat) };
 })();

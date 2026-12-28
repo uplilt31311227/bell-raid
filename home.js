@@ -646,14 +646,14 @@
   }
   const relicHTML = () => `<div class="relics">${run.relics.map(k => `<button class="relic" data-r="${k}" ${tip(T.RELICS[k][1], T.RELICS[k][2], 1)}>${Icons.thing(k)}</button>`).join('')}</div>`;
   const hpHTML = (h, m) => `<div class="hpbar box" style="--h:${h / m}"><span><i class="lag"></i><i class="now"></i></span><b>${h}／${m}</b></div>`;
-  /* 地圖的墨水筆線條。抖動由位置算出，重畫時不會變。座標是 300×440。 */
+  /* 地圖的墨水筆線條。抖動由位置算出，重畫時不會變。座標是 300×620。 */
   const wob = (n, k = 1) => (Math.sin(n * 127.1 + k * 311.7) * 43758.5453 % 1) * k;
-  function trail(x1, y1, x2, y2, past) {
-    const a = [x1 * 3, y1 * 4.4], b = [x2 * 3, y2 * 4.4], s = x1 * 7 + y1 * 3 + x2;
+  function trail(x1, y1, x2, y2, kind, id) {
+    const a = [x1 * 3, y1 * 6.2], b = [x2 * 3, y2 * 6.2], s = x1 * 7 + y1 * 3 + x2;
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
-    const from = 19, to = len - (y2 < 10 ? 31 : 18), at = (d, off) => `${(a[0] + ux * d - uy * off).toFixed(1)} ${(a[1] + uy * d + ux * off).toFixed(1)}`;
+    const from = 24, to = len - (y2 < 10 ? 42 : 24), at = (d, off) => `${(a[0] + ux * d - uy * off).toFixed(1)} ${(a[1] + uy * d + ux * off).toFixed(1)}`;
     const bend = wob(s, 5), d = `M${at(from, 0)}C${at(from + (to - from) * .35, bend)} ${at(from + (to - from) * .7, -bend)} ${at(to, wob(s + 1, 2))}`;
-    return `<path d="${d}" class="${past ? 'past' : 'way'}"/>`;
+    return `<path d="${d}" class="${kind}" data-p="${id}"/>`;
   }
   function penRing(n) {
     const loop = (r, k) => { const p = Array.from({ length: 9 }, (_, i) => { const a = i * .785 + k, q = r + wob(n * 9 + i % 8 + k, 1.6); return [32 + Math.cos(a) * q, 32 + Math.sin(a) * q]; });
@@ -661,28 +661,201 @@
     return `<svg class="pen" viewBox="0 0 64 64" aria-hidden="true"><path class="fill" d="${loop(27, n)}"/><path d="${loop(27.5, n)}"/><path class="thin" d="${loop(25.5, n + 2)}"/></svg>`;
   }
   const SCENERY = (() => {
-    const hill = (x, y, s) => `<path d="M${x - 17 * s} ${y}q${7 * s} ${-15 * s} ${11 * s} ${-19 * s}q${3 * s} ${2 * s} ${6 * s} ${9 * s}q${4 * s} ${-6 * s} ${7 * s} ${-5 * s}q${5 * s} ${6 * s} ${11 * s} ${15 * s}M${x - 5 * s} ${y - 16 * s}l${-2 * s} ${8 * s}M${x - 3 * s} ${y - 14 * s}l${1 * s} ${9 * s}M${x + 8 * s} ${y - 12 * s}l${1 * s} ${7 * s}M${x + 11 * s} ${y - 9 * s}l${2 * s} ${5 * s}"/>`;
-    const pine = (x, y) => `<path d="M${x} ${y}v-5M${x - 5} ${y - 5}l5-7 5 7zM${x - 4} ${y - 10}l4-7 4 7"/>`;
-    const cloud = (x, y) => `<path d="M${x - 14} ${y}c-5-1-4-7 1-7 1-6 9-7 11-2 5-3 10 1 8 5 5 0 5 5 0 5M${x - 6} ${y + 3}h17"/>`;
-    const wave = (x, y) => `<path d="M${x - 15} ${y}q4-6 8 0t8 0 8 0M${x - 9} ${y + 5}q4-6 8 0t8 0"/>`;
+    const at = f => (x, y, s) => f(x, y * 1.41, s);
+    const hill = at((x, y, s) => `<path d="M${x - 17 * s} ${y}q${7 * s} ${-15 * s} ${11 * s} ${-19 * s}q${3 * s} ${2 * s} ${6 * s} ${9 * s}q${4 * s} ${-6 * s} ${7 * s} ${-5 * s}q${5 * s} ${6 * s} ${11 * s} ${15 * s}M${x - 5 * s} ${y - 16 * s}l${-2 * s} ${8 * s}M${x - 3 * s} ${y - 14 * s}l${1 * s} ${9 * s}M${x + 8 * s} ${y - 12 * s}l${1 * s} ${7 * s}M${x + 11 * s} ${y - 9 * s}l${2 * s} ${5 * s}"/>`);
+    const pine = at((x, y) => `<path d="M${x} ${y}v-5M${x - 5} ${y - 5}l5-7 5 7zM${x - 4} ${y - 10}l4-7 4 7"/>`);
+    const cloud = at((x, y) => `<path d="M${x - 14} ${y}c-5-1-4-7 1-7 1-6 9-7 11-2 5-3 10 1 8 5 5 0 5 5 0 5M${x - 6} ${y + 3}h17"/>`);
+    const wave = at((x, y) => `<path d="M${x - 15} ${y}q4-6 8 0t8 0 8 0M${x - 9} ${y + 5}q4-6 8 0t8 0"/>`);
     return `<g class="scenery">${hill(15, 112, .8)}${hill(287, 172, .75)}${pine(11, 200)}${pine(19, 206)}${wave(20, 292)}${hill(286, 300, .8)}${pine(281, 348)}${pine(290, 354)}${cloud(99, 62)}${cloud(203, 70)}${wave(283, 236)}${hill(14, 392, .75)}${hill(102, 142, .7)}${hill(198, 142, .7)}${pine(98, 254)}${pine(202, 254)}${wave(100, 366)}${hill(200, 366, .7)}
       <g transform="translate(36 28)"><path d="M0-22 4-4 22 0 4 4 0 22-4 4-22 0-4-4zM0-22V22M-22 0H22M-11-11 11 11M11-11-11 11M-15 0a15 15 0 1 0 30 0a15 15 0 1 0-30 0"/><path class="solid" d="M0-22 4-4 0 0zM22 0 4 4 0 0zM0 22-4 4 0 0zM-22 0-4-4 0 0z"/></g></g>`;
   })();
+  /* 鏡頭只移動紙面。接手時以當下的合成位移換算原生捲動，保留瀏覽器已捲的距離。 */
+  function arrive(how) {
+    const view = $('.atlas'), sheet = $('.map'), o = $('.node.open');
+    if (!o) return;
+    const chart = $('.chart'), last = [...sheet.querySelectorAll('.past.node')].pop();
+    // 舞台從大廳搬到戰鬥位置後，WebGL 重新配尺寸會等 GPU。等鏡頭停穩再準備。
+    function prepareStage() {
+      window.requestIdleCallback?.(() => {
+        if (!chart.isConnected || chart.classList.contains('chosen') || getComputedStyle($('#stage')).opacity !== '0') return;
+        if (boss.resize?.(true)) requestAnimationFrame(prepareStage);
+      });
+    }
+    const max = view.scrollHeight - view.clientHeight;
+    const mid = e => sheet.offsetTop + e.offsetTop + e.offsetHeight / 2 - view.clientHeight / 2;
+    const fresh = how === 2, step = sheet.offsetHeight * .126;
+    // 靠近紙邊也留一小段上推的距離，上一格仍在畫面裡。
+    const end = fresh ? max : Math.max(0, Math.min(max - (last && how ? step * .6 : 0), mid(o)));
+    if (!how || FX.calm()) { view.scrollTop = end; prepareStage(); return; }
+    const start = fresh ? 0 : Math.min(max, Math.max(end + step * .65, mid(last || o)));
+    view.scrollTop = start;
+    const delta = view.scrollTop - end;
+    chart.classList.add(fresh ? 'unroll' : 'onward');
+    const move = sheet.animate([
+      { transform: 'translateY(0)' },
+      { transform: 'translateY(0)', offset: fresh ? .23 : .08, easing: fresh ? 'cubic-bezier(.48,.02,.18,1)' : 'cubic-bezier(.32,0,.18,1)' },
+      { transform: `translateY(${delta}px)` }
+    ], { id: 'glide', duration: fresh ? 2060 : 860, fill: 'forwards' });
+    // 第一次畫地圖會停頓。先停在首格，等影格恢復正常再起跑，等 100–450 ms。
+    move.pause(); chart.classList.add('hold');
+    const from = performance.now(); let prev = from, calmed = 0;
+    (function settle() {
+      requestAnimationFrame(() => {
+        if (events.signal.aborted) return;
+        const now = performance.now(); calmed = now - prev < 34 ? calmed + 1 : 0; prev = now;
+        if ((calmed < 3 || now - from < 100) && now - from < 450) return settle();
+        chart.classList.remove('hold'); move.play();
+      });
+    })();
+    const events = new AbortController();
+    function release(y) {
+      events.abort(); move.cancel(); view.scrollTop = y;
+      chart.classList.remove('unroll', 'onward', 'hold');
+      prepareStage();
+    }
+    const stop = () => release(view.scrollTop - new DOMMatrix(getComputedStyle(sheet).transform).m42);
+    for (const type of ['pointerdown', 'wheel', 'keydown', 'focusin', 'click']) {
+      chart.addEventListener(type, stop, { capture: true, passive: true, signal: events.signal });
+    }
+    FX.reduced.addEventListener('change', stop, { signal: events.signal });
+    move.onfinish = () => { if (!events.signal.aborted) release(end); };
+    move.oncancel = () => { if (!events.signal.aborted) release(view.scrollTop); };
+  }
+
+  /* 用筆鋒輪廓裁出兩道筆跡。收筆的幾縷留白與主筆走同一個進度。 */
+  const BRUSH = `<svg class="mark" viewBox="0 0 100 100" aria-hidden="true">
+    <defs>
+      <clipPath id="ink-loop"><path d="M19 23 Q16 20 26 15 C54 -1 92 8 96 37 C101 67 70 93 37 92 C12 91 -1 72 6 49 C11 32 34 10 68 9 C39 14 16 31 10 50 C3 72 18 89 39 88 C68 86 94 63 89 38 C85 16 55 11 31 25 L22 30 25 26 18 29Z
+        M8 46 Q22 9 76 7 Q25 12 8 46 M16 30 Q37 7 65 10 Q39 11 16 30 M51 93 Q86 86 96 56 Q87 88 51 93"/></clipPath>
+      <clipPath id="ink-sweep"><path d="M50 9 C78 9 99 30 92 58 C85 87 39 98 15 79 C-5 63 8 29 39 16 Q67 3 97 15 Q68 6 40 18 C10 32 0 62 18 76 C42 94 81 82 88 57 C96 28 67 14 48 14Z
+        M12 38 Q39 -1 92 11 Q39 1 12 38 M24 27 Q55 3 100 18 Q55 5 24 27 M30 88 Q67 101 88 69 Q68 103 30 88"/></clipPath>
+    </defs>
+    <path class="stroke" pathLength="1" clip-path="url(#ink-loop)" d="M14 28 C44 1 87 9 93 37 C99 68 67 92 37 91 C12 90 0 70 8 48 C18 21 46 8 79 8"/>
+    <path class="stroke" pathLength="1" clip-path="url(#ink-sweep)" d="M45 11 C77 11 100 31 90 58 C81 88 40 98 16 77 C-7 56 24 -6 101 16"/>
+  </svg>`;
+
+  // 在首頁先繪一次紙、筆鋒、漸層與魔王的混色。用 Shadow DOM 隔離按鈕和 clipPath 的 id。
+  function prepareMap() {
+    const lobby = $('.lobby');
+    if (!lobby || document.hidden) return;
+    const lesson = (H.run && readRun(H.run).lesson) || (H.rankRun && readRun(H.rankRun).lesson) || les().key;
+    const sample = document.createElement('div');
+    sample.className = 'warm'; sample.inert = true;
+    const root = sample.attachShadow({ mode: 'closed' });
+    root.innerHTML = `<link rel="stylesheet" href="style.css">
+      <style>
+        .map{width:16em;height:22em;margin:3em 1em}
+        .unroll .map{animation:none}
+        .unroll .map::after{animation:none;transform:translateY(62%)}
+        .map *,.map *::before{animation:none!important}
+      </style>
+      <div class="unroll"><div class="map"><div class="paper"></div>
+        <svg class="route" viewBox="0 0 300 620" preserveAspectRatio="none">${SCENERY}${trail(18, 50, 50, 37.4, 'way', 0)}</svg>
+        <div class="node boss" style="left:50%;top:18%"><span class="token">${penRing(0)}<span class="beast" style="${cut(ART['b' + lesson])}"></span></span></div>
+        <div class="node open" style="left:30%;top:53%"><span class="token">${penRing(1)}${Icons.inked('fight')}</span>${BRUSH}</div>
+      </div></div>`;
+    lobby.append(sample);
+    const bg = new Image(); bg.src = ART['bg' + lesson];
+    bg.decode().catch(() => {});
+    setTimeout(() => sample.remove(), 800);
+  }
+
+  /* 到黑幕蓋滿才交棒給 enter。取消、換分頁、跳過共用一個出口。 */
+  async function travel(c) {
+    const node = $(`.node.open[data-n="${c}"]`), chart = $('.chart'), view = $('.atlas');
+    if (!node) return;
+    const calm = FX.calm(), r = node.getBoundingClientRect(), v = view.getBoundingClientRect();
+    if (!calm && (r.top < v.top || r.bottom > v.bottom)) node.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const b = node.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+    const veil = document.createElement('div'), events = new AbortController(), list = [];
+    veil.className = 'veil'; document.body.append(veil);
+    const play = (el, frames, duration, delay = 0, easing = 'linear') =>
+      list.push(el.animate(frames, { duration, delay, easing, fill: 'both' }));
+    const black = calm ? 120 : 1010;
+    let sound, timer, ink, completed = false;
+    try {
+      if (!calm) {
+        chart.classList.add('chosen'); node.classList.add('picked');
+        const way = run.fight || run.stop ? null : $(`[data-p="${run.floor}-${run.col}-${c}"]`);
+        const draw = [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }];
+        if (way || run.floor < 0) {
+          ink = way ? way.cloneNode() : document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          if (!way) {
+            const cx = parseFloat(node.style.left) * 3;
+            ink.setAttribute('d', `M${cx - 7} 628q9 -6 7 -25`);
+          }
+          ink.setAttribute('class', 'past'); ink.setAttribute('pathLength', 1);
+          ink.style.strokeDasharray = '1 1'; (way?.parentNode || $('.route')).append(ink);
+          play(ink, draw, 275, 0, 'cubic-bezier(.42,0,.22,1)');
+        }
+        S.sfx('card');
+        const t = ink ? 170 : 45;
+        node.insertAdjacentHTML('beforeend', BRUSH);
+        const [first, second] = node.querySelectorAll('.stroke');
+        play(first, draw, 324, t, 'cubic-bezier(.36,.04,.28,1)');
+        play(second, draw, 265, t + 206, 'cubic-bezier(.2,.05,.24,1)');
+        play(node, [
+          { transform: 'scale(1)', easing: 'ease-in-out' },
+          { transform: 'scale(.91)', offset: .29, easing: 'cubic-bezier(.2,.72,.24,1)' },
+          { transform: 'scale(1.24)', offset: .58, easing: 'ease-in-out' },
+          { transform: 'scale(1.08)', offset: .84, easing: 'ease-out' },
+          { transform: 'scale(1.12)' }
+        ], 405, t + 166);
+        sound = setTimeout(() => S.sfx('land'), t + 300);
+        chart.style.transformOrigin = `${x}px ${y}px`;
+        const zoom = `translate(${innerWidth / 2 - x}px,${innerHeight / 2 - y}px) scale(2.16)`;
+        play(chart, [{ transform: 'none' }, { transform: zoom }], 485, 525, 'cubic-bezier(.55,.01,.86,.5)');
+        play($('#mode'), [{ opacity: 1 }, { opacity: 0 }], 180, 525);
+      }
+      play(veil, [{ opacity: 0 }, { opacity: 1 }], calm ? black : 266, calm ? 0 : 744, 'ease-in');
+      const skip = new Promise(resolve => {
+        const opts = { capture: true, signal: events.signal };
+        addEventListener('pointerdown', resolve, opts);
+        document.addEventListener('visibilitychange', resolve, opts);
+        FX.reduced.addEventListener('change', resolve, opts);
+        timer = setTimeout(resolve, black + 350);
+        if (document.hidden) resolve();
+      });
+      // 等瀏覽器送出全黑的影格，再同步建房間。背景頁沒有 rAF，也能由 skip 結束。
+      const complete = Promise.all(list.map(a => a.finished)).then(() =>
+        new Promise(resolve => requestAnimationFrame(() => resolve(true))));
+      completed = await Promise.race([complete, skip.then(() => false)]);
+    } catch (e) {
+      if (e.name !== 'AbortError') console.warn('地圖轉場', e);
+    } finally {
+      events.abort(); clearTimeout(timer); clearTimeout(sound);
+      veil.style.opacity = '1'; veil.style.pointerEvents = 'none';
+      list.forEach(a => a.cancel());
+      chart.classList.remove('chosen'); chart.style.transformOrigin = '';
+      node.classList.remove('picked'); node.querySelector('.mark')?.remove(); ink?.remove();
+      const fade = veil.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 32, duration: calm || !completed ? 120 : 255, fill: 'both' });
+      fade.onfinish = fade.oncancel = () => veil.remove();
+    }
+  }
   function map() {
     $('#screen').before($('#stage'));
-    mode(); UI.heat(0); B = null; S.music('title'); pt.setAmbient(foeL.ambient); $('#stage').classList.add('off'); $('#bg').style.cssText = cut(ART['bg' + foeL.key]) + ';opacity:.4';
+    mode(); UI.heat(0); B = null; S.music('title'); pt.setAmbient(null); $('#stage').classList.add('off'); $('#bg').style.cssText = cut(ART['bg' + foeL.key]) + ';opacity:.4';
     const pending = run.fight || run.stop;
     const nextFloor = pending ? run.floor : run.floor + 1, open = pending ? [run.col] : T.choices(run), X = (f, c) => f === 7 ? 50 : 18 + 32 * c, Y = f => f === 7 ? 6 : 94 - f * 12.6, path = run.path || [];
-    let lines = ''; run.map.forEach((row, f) => row.forEach((n, c) => n.to.forEach(t => { lines += trail(X(f, c), Y(f), X(f + 1, t), Y(f + 1), path[f] === c && path[f + 1] === t); })));
-    $('#screen').innerHTML = `<main class="h-main"><div class="f-top"><div><h2>第 ${run.lv + 1} 重　${N('up', `${run.floor + 1}／8`)}</h2></div>${relicHTML()}</div><div class="f-me">${hpHTML(run.hp, run.max)}<button class="btn box small" data-a="deck" ${tip('牌組', '', 1)}>${N('card', run.deck.length)}</button><button class="btn box small" data-a="home" ${tip('先離開', '進度會留著', 1)}>${I('home')}</button></div>
-      <div class="map"><div class="paper" aria-hidden="true"></div><svg class="route" viewBox="0 0 300 440" preserveAspectRatio="none" aria-hidden="true">${SCENERY}${lines}</svg><span class="place" aria-hidden="true">${foeL.boss}之塔</span>${run.map.map((row, f) => row.map((n, c) => `<button class="node ${n.type} ${path[f] === c && f !== nextFloor ? 'past' : ''} ${f === nextFloor && open.includes(c) ? 'open' : ''}" style="left:${X(f, c)}%;top:${Y(f)}%" ${f === nextFloor && open.includes(c) ? `data-n="${c}"` : 'disabled'} ${tip(NODE[n.type][1], `第 ${f + 1} 層`, 1)}>${penRing(f * 3 + c)}${n.type === 'boss' ? `<span class="beast" style="${cut(ART['b' + foeL.key])}"></span>` : Icons.inked(n.type)}</button>`).join('')).join('')}</div>
+    let lines = '', active = '';
+    run.map.forEach((row, f) => row.forEach((n, c) => n.to.forEach(t => {
+      const next = !pending && f === run.floor && c === run.col;
+      const kind = path[f] === c && path[f + 1] === t ? 'past' : next ? 'way next' : 'way';
+      const line = trail(X(f, c), Y(f), X(f + 1, t), Y(f + 1), kind, `${f}-${c}-${t}`);
+      if (next) active += line; else lines += line;
+    })));
+    const route = paths => `<svg class="route" viewBox="0 0 300 620" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>`;
+    $('#screen').innerHTML = `<main class="h-main chart"><div class="f-top"><div><h2>第 ${run.lv + 1} 重　${N('up', `${run.floor + 1}／8`)}</h2></div>${relicHTML()}</div><div class="f-me">${hpHTML(run.hp, run.max)}<button class="btn box small" data-a="deck" ${tip('牌組', '', 1)}>${N('card', run.deck.length)}</button><button class="btn box small" data-a="home" ${tip('先離開', '進度會留著', 1)}>${I('home')}</button></div>
+      <div class="atlas"><div class="map"><div class="paper" aria-hidden="true"></div>${route(SCENERY + lines)}${active ? route(active) : ''}<span class="place" aria-hidden="true">${foeL.boss}之塔</span>${run.map.map((row, f) => row.map((n, c) => `<button class="node ${n.type} ${path[f] === c && f !== nextFloor ? 'past' : ''} ${f === nextFloor && open.includes(c) ? 'open' : ''}" style="left:${X(f, c)}%;top:${Y(f)}%;--i:${c}" ${f === nextFloor && open.includes(c) ? `data-n="${c}"` : 'disabled'} ${tip(NODE[n.type][1], `第 ${f + 1} 層`, 1)}><span class="token">${penRing(f * 3 + c)}${n.type === 'boss' ? `<span class="beast" style="${cut(ART['b' + foeL.key])}"></span>` : Icons.inked(n.type)}</span></button>`).join('')).join('')}</div></div>
       <div class="row center">${pending ? `<button class="btn box main" data-n="${run.col}">${run.fight ? '繼續這場戰鬥' : '繼續這一層'}</button>` : ''}<button class="btn box small" data-a="quit">放棄這一趟</button></div></main>`;
-    const o = $('.node.open'); if (o) o.scrollIntoView({ block: 'center' });
+    arrive(pending ? 0 : nextFloor ? 1 : 2);
   }
   async function quit() { if (!await sure('放棄這一趟？', '答過的題和熟練度都會留著。', '放棄')) return; H[slot()] = null; store(); sync(); title(); }
   /* 戰鬥中重新開啟時，從地圖回到同一格，沿用手牌、墨和敵人的生命。 */
   async function enter(c) {
-    mode(); busy = true; S.sfx('land');
+    busy = true; await travel(c);
+    if (!owns(key)) return;
+    mode(); pt.setAmbient(foeL.ambient);
     if (!run.fight && !run.stop) {
       run.floor++; run.col = c; (run.path ||= []).push(c);
     }
@@ -1051,6 +1224,9 @@
     if (!ok) return;
     H = loadHome(key);
     title();
+    window.requestIdleCallback?.(prepareMap);
+    // 首頁持續繪製魔王，忙碌的裝置不一定會給第二個閒置時段。
+    window.requestIdleCallback?.(() => { if ($('.lobby') && !document.hidden) S.prepare(); }, { timeout: 120 });
     if (C.on) connect(false); else assignment();
   });
   addEventListener('cloud-user', () => { if (!stopped) location.reload(); });

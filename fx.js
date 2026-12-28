@@ -85,11 +85,20 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
       canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); S.ready = false; });
       canvas.addEventListener('webglcontextrestored', () => { setup(); if (img) upload(); });
       S.load = (src, tint, appear) => { S.ready = false; S.gone = appear ? 1 : 0; S.goneTo = 0; S.hurt = S.rage = S.brink = S.brinkTo = 0; S.tint = [1, 3, 5].map(i => parseInt(tint.substr(i, 2), 16) / 255); const im = new Image(); im.onload = () => { img = im; upload(); }; im.src = src; };
+      S.resize = (staged = false) => {
+        const px = Math.min(1000, Math.round(width * Math.min(2, devicePixelRatio || 1)));
+        if (!px || (canvas.width === px && canvas.height === px)) return;
+        if (canvas.height !== px) {
+          canvas.height = px;
+          if (staged && canvas.width !== px) return true;
+        }
+        if (canvas.width !== px) canvas.width = px;
+        gl.viewport(0, 0, px, px);
+      };
       S.draw = (t, dt) => {
         if (calm()) { S.hurt = 0; S.gone = S.goneTo; t = 0; }
         S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * (S.goneTo < S.gone ? 2.4 : 4.5)); if (S.gone < 0.004 && !S.goneTo) S.gone = 0; S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2);
-        const px = Math.min(1000, Math.round(width * Math.min(2, devicePixelRatio || 1)));
-        if (canvas.width !== px && px) { canvas.width = canvas.height = px; gl.viewport(0, 0, px, px); }
+        S.resize();
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         if (!S.ready) return;
         ['hurt', 'gone', 'rage', 'shell', 'brink', 'kind'].forEach(k => gl.uniform1f(U[k], S[k]));
