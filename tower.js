@@ -60,8 +60,8 @@
   }
   function newRun(lesson, lv, o, r) {
     o = o || {}; const hp = CFG.hp + CFG.comeback * Math.min(CFG.comebackMax, o.lost || 0) + (o.won ? CFG.blessing : 0);
-    const deck = ['strike', 'strike', 'strike', 'strike', 'guard', 'guard', 'guard', 'guard', 'proxy', pick(['pierce', 'relay', 'rescue', 'debut'], r)].map(id => ({ id, up: 0 }));
-    return { lesson, lv, hp, max: hp, deck, relics: [], map: makeMap(r), floor: -1, col: 0, done: true, right: 0, asked: 0 };
+    const deck = o.deck || ['strike', 'strike', 'strike', 'strike', 'guard', 'guard', 'guard', 'guard', 'proxy', pick(['pierce', 'relay', 'rescue', 'debut'], r)].map(id => ({ id, up: 0 }));
+    return { lesson, lv, hp, max: hp, deck, relics: [], map: makeMap(o.mapR || r), floor: -1, col: 0, done: true, right: 0, asked: 0 };
   }
   const choices = run => run.floor < 0 ? run.map[0].map((_, i) => i) : run.map[run.floor][run.col].to;
   const has = (run, k) => run.relics.includes(k);
@@ -97,6 +97,20 @@
     if (c.id === 'chain') n += Math.min(12, 3 * b.streak);
     if (c.id === 'chorus') n += 2 * b.used.length;
     return n + b.str;
+  }
+  // 只拆出這一擊的攻擊力。非攻擊牌為零，剪紙是獨立的第二擊。
+  function parts(b, c) {
+    const atk = CARDS[c.id].type === 'atk';
+    const p = [{ k: 'atk', label: '底數', op: '+', n: atk ? num(c) : 0 }];
+    if (!atk) return p;
+    const add = (k, label, n, op = '+') => { if (n) p.push({ k, label, op, n }); };
+    if (c.id === 'relay' && b.last === 'atk') add('prev', '接力', 4);
+    if (c.id === 'rescue' && b.wrong) add('bolt', '補位', 2, '×');
+    if (c.id === 'debut' && !b.n) add('flag', '初聲', 4);
+    if (c.id === 'chain') add('chain', '連對', Math.min(12, 3 * b.streak));
+    if (c.id === 'chorus') add('all', '共鳴', 2 * b.used.length);
+    add('up', '擂鼓', b.str);
+    return p;
   }
   function play(run, b, i, r) {
     const c = b.hand[i]; if (!c || b.over || CARDS[c.id].cost > b.ink) return null;
@@ -149,5 +163,5 @@
   /* 回報碼裡卡住的題：現在還錯著、錯最多次的兩題 */
   const stuck = mem => Object.keys(mem).filter(q => mem[q].w >= 2 && !mem[q].b).sort((a, b) => mem[b].w - mem[a].w).slice(0, 2).map(Number);
 
-  return { CFG, CARDS, ORDER, RARITY, RELICS, FOES, pick, shuffle, num, text, newRun, choices, has, addRelic, relicPool, heal, newFight, intent, answer, power, play, endTurn, rewards, takeHome, learn, nextQ, known, stuck };
+  return { CFG, CARDS, ORDER, RARITY, RELICS, FOES, pick, shuffle, num, text, newRun, choices, has, addRelic, relicPool, heal, newFight, intent, answer, power, parts, play, endTurn, rewards, takeHome, learn, nextQ, known, stuck };
 });

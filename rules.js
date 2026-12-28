@@ -188,30 +188,44 @@
   const teamAccuracy = T => T.members.reduce((a, s) => a + accuracy(s), 0) / T.members.length;
 
   /* 算一次出手的傷害，不改狀態。right：全部答對；chain：連闖題數；assists：其他隊比對手勢的比例（0–1），連闖時取各題平均。 */
-  function damage(b, T, card, chain, right, assists, why) {
+  function damage(b, T, card, chain, right, assists, why, steps) {
     // why：傳入陣列就收集看得見的加成。弱隊加成和老師的支援不列出
     const add = (n, x) => { if (why && x !== 1) why.push(`${n} ×${+x.toFixed(2)}`); };
     const c = card ? CARDS[card.id] : { mult: 0.8 }; // 沒有牌也能徒手打
-    let m = c.mult || 1;
+    let m = 1;
+    // 倍率先相乘，最後才乘底數、取整。保留各步原精度，避免半點邊界進位不同。
+    const mul = (k, label, n) => {
+      m *= n;
+      if (steps && n !== 1) steps.push({ k, label, op: '×', n, value: CFG.base * m });
+    };
+    if (steps) steps.push({ k: 'atk', label: card ? c.name : '出手', op: '+', n: CFG.base, value: CFG.base });
+    mul('card', card ? '牌效' : '徒手', c.mult || 1);
     if (card) {
-      m *= 1 + CFG.levelStep * (card.lv - 1);
-      if (card.id === 'relay' && b.last === true) m *= 1.4;
-      if (card.id === 'rescue' && b.last === false) m *= 1.6;
-      if (card.id === 'debut' && st(b, T).acts === 0) m *= 1.4;
-      if (card.id === 'chain' && chain > 1 && right) m *= 1.4;
-      if (card.id === 'chorus') m *= 1 + 0.12 * b.spoke.length;
+      mul('up', '加強', 1 + CFG.levelStep * (card.lv - 1));
+      if (card.id === 'relay' && b.last === true) mul('prev', c.name, 1.4);
+      if (card.id === 'rescue' && b.last === false) mul('bolt', c.name, 1.6);
+      if (card.id === 'debut' && st(b, T).acts === 0) mul('flag', c.name, 1.4);
+      if (card.id === 'chain' && chain > 1 && right) mul('chain', c.name, 1.4);
+      if (card.id === 'chorus') mul('all', c.name, 1 + 0.12 * b.spoke.length);
     }
     add(card ? CARDS[card.id].name : '徒手', m); if (st(b, T).acts) add('再次上場', Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts)));
     add('蓄力', 1 + st(b, T).charge); add(right ? '連闖' : '沒全對', right ? CFG.chainMult[chain] : (card && card.id === 'steady' ? 0.6 : CFG.missRate));
     add('助攻', 1 + CFG.assist * (assists || 0)); if (b.shell && !(card && card.id === 'pierce')) add('硬殼', 0.6);
-    const S = b.stance && CFG.stance[b.stance]; if (S) { m *= S; add({ def: '守勢', atk: '攻勢', break: '破招' }[b.stance], S); }
-    m *= Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts));
-    m *= 1 + chargeOf(b, T);
-    if (right) m *= 1 + CFG.growth * (1 - teamAccuracy(T));
-    m *= right ? CFG.chainMult[chain] : (card && card.id === 'steady' ? 0.6 : CFG.missRate);
-    m *= 1 + CFG.assist * (assists || 0);
-    if (b.shell && !(card && card.id === 'pierce')) m *= 0.6;
+    const S = b.stance && CFG.stance[b.stance];
+    if (S) { const label = { def: '守勢', atk: '攻勢', break: '破招' }[b.stance]; mul('flag', label, S); add(label, S); }
+    mul('prev', '再上場', Math.max(CFG.fatigueMin, Math.pow(CFG.fatigue, st(b, T).acts)));
+    mul('bolt', '蓄力', 1 + chargeOf(b, T));
+    if (right) mul('ok', '答對', 1 + CFG.growth * (1 - teamAccuracy(T)));
+    mul('chain', right ? '連闖' : '基本傷害', right ? CFG.chainMult[chain] : (card && card.id === 'steady' ? 0.6 : CFG.missRate));
+    mul('hand', '助攻', 1 + CFG.assist * (assists || 0));
+    if (b.shell && !(card && card.id === 'pierce')) mul('shell', '硬殼', 0.6);
     return Math.max(1, Math.round(CFG.base * m));
+  }
+  function parts(b, T, card, chain, right, assists, proxy) {
+    const p = [], n = damage(b, T, card, chain, right, assists, null, p);
+    p[p.length - 1].value = n;
+    if (proxy) p.push({ k: 'swap', label: '替身', op: '×', n: 1.5, value: Math.round(n * 1.5) });
+    return p;
   }
 
   /* 一般攻擊打到這條線就停，剩下的要靠武器。每一次最後一擊才會從一樣多的血開始 */
@@ -223,6 +237,13 @@
   const finBoost = a => 1 + CFG.finAssist * (a || 0);
   /* 揮出去。power：武器倍率；force：打出幾成（0–1）。揮了至少有 1 點。回傳打出的數值，可能比剩下的血多。 */
   function finHit(b, power, force, assists) { const n = Math.max(1, Math.round(b.max * CFG.finHit * power * finBoost(assists) * clamp(force, 0, 1))); b.hp = Math.max(0, b.hp - n); if (b.hp <= 0) b.over = true; return n; }
+  function finParts(b, power, force, assists) {
+    const n = b.max * CFG.finHit, w = n * power, aid = finBoost(assists), f = clamp(force, 0, 1);
+    return [{ k: 'star', label: '最後一擊', op: '+', n, value: n },
+      { k: 'atk', label: '武器', op: '×', n: power, value: w },
+      ...(aid === 1 ? [] : [{ k: 'hand', label: '助攻', op: '×', n: aid, value: w * aid }]),
+      { k: 'bolt', label: '相似度換算', op: '×', n: f, value: Math.max(1, Math.round(w * aid * f)) }];
+  }
   /* 進了最後一擊就不會再退出來：回血最多回到那條線 */
   function heal(b, n) { const o = b.hp; if (!b.over) b.hp = Math.min(finReady(b) ? lineOf(b) : b.max, b.hp + Math.round(n)); return b.hp - o; }
 
@@ -387,7 +408,7 @@
     return 0;
   }
 
-  return { lineOf, finReady, finHit, finBoost, volleyDmg, MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
+  return { parts, finParts, lineOf, finReady, finHit, finBoost, volleyDmg, MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
     drawHand, clueChance, callTeam, chargeOf, accuracy, classAccuracy, classPower, ease, damage, assist, resolve, freeSkip, skip, payDebt,
     proxyHit, canHelp, volley, endTurn, gacha, sacrifice, missionCards, applyMission, hit, heal, lampSteps, claimHome };
 });

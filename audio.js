@@ -13,15 +13,19 @@
     if (!C) return;
     ac = new C();
     const comp = ac.createDynamicsCompressor();
-    comp.threshold.value = -16; comp.ratio.value = 5;
+    comp.threshold.value = -16; comp.ratio.value = 10; comp.attack.value = .002;
     master = ac.createGain(); master.gain.value = 0.75;
-    master.connect(comp).connect(ac.destination);
+    // 壓縮器來不及反應的瞬間峰值也留 6% 餘裕，正常音量區維持線性。
+    const ceiling = ac.createWaveShaper();
+    ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.max(-.94, Math.min(.94, i / 1024 - 1)));
+    master.connect(comp).connect(ceiling).connect(ac.destination);
     musicBus = ac.createGain(); musicBus.gain.value = vol.music; musicBus.connect(master);
     sfxBus = ac.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
     const len = ac.sampleRate * 2.2, ir = ac.createBuffer(2, len, ac.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
     reverb = ac.createConvolver(); reverb.buffer = ir;
     const wet = ac.createGain(); wet.gain.value = 0.32; reverb.connect(wet).connect(master);
+    musicBus.connect(reverb); sfxBus.connect(reverb);
     const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     cache.noise = nb;
@@ -44,14 +48,14 @@
     if (o.dur) g.gain.exponentialRampToValueAtTime(0.0008, t + o.dur);
     let n = s;
     if (o.filter) { const f = ac.createBiquadFilter(); f.type = o.filter; f.frequency.setValueAtTime(o.f0, t); if (o.f1) f.frequency.exponentialRampToValueAtTime(o.f1, t + o.dur); f.Q.value = o.q || 1; n.connect(f); n = f; }
-    n.connect(g); g.connect(bus); if (o.wet !== false) g.connect(reverb);
+    n.connect(g); g.connect(bus);
     s.start(t, o.off || 0); s.stop(t + (o.dur || 1.8) + 0.05);
   }
-  function tone(type, f0, f1, t, dur, v, bus, wet) {
+  function tone(type, f0, f1, t, dur, v, bus) {
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(bus); if (wet !== false) g.connect(reverb);
+    o.connect(g); g.connect(bus);
     o.start(t); o.stop(t + dur + 0.02);
   }
   const noise = (t, dur, v, filter, f0, f1, q, bus) => play(cache.noise, t, v, bus || sfxBus, { dur, filter, f0, f1, q, off: Math.random() });
@@ -105,15 +109,84 @@
     brush: { ready: t => run((f, x) => { twang(f, x); tone('triangle', f, f, x, 0.3, 0.36, cue); }, t, 0.07, [440, 523, 659, 880]),
       close: t => { run((f, x) => { twang(f, x); tone('triangle', f, f, x, 0.16, 0.4, cue); }, t, 0.07, [880, 587, 392, 262]); noise(t + 0.1, 0.16, 0.3, 'bandpass', 3400, 1500, 3); thud(t + 0.27, 0.6); } }
   };
+  // 戰鬥短句。每列依序是波形、音距時間、尾音長度、音列、滑音比、噪音掃頻。
+  const combat = {
+    strike: ['triangle', .038, .19, [390, 215], .24, [1150, 270]],
+    pierce: ['sawtooth', .035, .14, [815, 1730], 2.1, [1900, 6900]],
+    relay: ['triangle', .067, .11, [320, 425, 570], .52, [750, 3400]],
+    rescue: ['square', .079, .16, [392, 784], .75],
+    debut: ['triangle', .043, .26, [659, 830, 988, 1318], 1.03],
+    chain: ['square', .052, .09, [987, 494, 1480, 740], .96, [5800, 3200]],
+    steady: ['triangle', .12, .29, [246, 185], .6, [540, 170]],
+    chorus: ['sine', .072, .38, [440, 660, 880, 660], 1.015],
+    dawn: ['sawtooth', .048, .32, [262, 523, 1046, 2093], 1.35, [480, 4500]],
+    cutout: ['triangle', .086, .1, [1976, 1175], .55, [6400, 2100]],
+    red: ['sine', .07, .18, [1175, 1568, 2349], 1.14, [900, 4900]],
+    lunge: ['triangle', .045, .22, [162, 280], 2.6, [260, 2400]],
+    wound: ['sawtooth', .037, .24, [305, 193], .3, [3600, 380]],
+    pulse: ['sine', .205, .26, [202, 166], .48],
+    fallen: ['triangle', .09, .42, [330, 233, 165, 82], .55, [1800, 130]],
+    ward: ['sine', .057, .27, [587, 880, 1175], 1.08],
+    deflect: ['triangle', .023, .35, [1397, 2160, 3430], 1.04, [5400, 8000]],
+    shatter: ['square', .029, .14, [1661, 932, 740, 311], .68, [8300, 950]],
+    dissolve: ['sine', .045, .23, [1245, 988, 831], .65, [3300, 480]],
+    plate: ['sawtooth', .085, .3, [311, 208, 155], .92],
+    clang: ['triangle', .019, .24, [554, 1270, 2670], .94, [2450, 4600]],
+    fracture: ['sawtooth', .033, .16, [2200, 1319, 831, 523], .4, [5500, 450]],
+    rally: ['square', .066, .17, [330, 415, 494, 660], 1.01],
+    draw: ['triangle', .09, .12, [740, 1110], 1.26, [660, 2900]],
+    refill: ['sine', .076, .18, [370, 554, 740], 1.6],
+    insight: ['sine', .057, .29, [988, 1480, 1976], 1],
+    mend: ['sine', .078, .32, [392, 494, 587, 784], 1.02],
+    relic: ['triangle', .053, .17, [1568, 1865, 3136], 1],
+    enrage: ['sawtooth', .079, .28, [587, 415, 294, 147], .81],
+    slow: ['square', .104, .16, [698, 466, 349], .84, [2700, 700]],
+    weaken: ['triangle', .061, .22, [1046, 622, 523, 311], .68],
+    drain: ['sine', .091, .33, [830, 698, 587, 415], .73, [1700, 330]]
+  };
+  let recent = -1, voices = 0, variation = 0;
+  function battleSound(name, t, strength = 0) {
+    const [type, gap, dur, notes, slide, sweep] = combat[name];
+    // 同時觸發小物、出牌、護盾時，後到的聲音稍微錯開並讓出音量。
+    if (t - recent > .09) voices = 0;
+    recent = t;
+    const rank = Math.min(6, voices++), bus = ac.createGain();
+    bus.gain.value = 1 / (1 + rank * .47);
+    bus.connect(sfxBus);
+    t += .014 * rank;
+    const pitch = 1 + (++variation % 5 - 2) * .012 + Math.min(4, strength) * .014;
+    const v = { sine: .21, triangle: .2, square: .082, sawtooth: .112 }[type];
+    run((f, at) => {
+      f *= pitch;
+      tone(type, f, f * slide, at, dur, v, bus);
+      if (name === 'pulse' || name === 'wound' || name === 'strike') drum(at, .24, bus, f * .55);
+      if (type === 'sine') tone('sine', f * 2.02, f * slide * 2.02, at, dur * .6, .055, bus);
+    }, t, gap, notes);
+    if (sweep) noise(t, dur * .78, .24, 'bandpass', ...sweep, 1.3, bus);
+  }
+
   const FX = {
+    step(t, { degree = 0, tier = 0, heavy = false } = {}) {
+      const f = note(degree, 165);
+      tone('triangle', f, f, t, .15, .13, sfxBus);
+      if (heavy) tone('sine', f / 2, f / 2, t, .2, .12, sfxBus);
+      if (tier >= 2) tone('sine', f * 1.5, f * 1.5, t + .015, .24, .06, sfxBus);
+    },
+    impact(t, level = 0) {
+      noise(t, .065, .1, 'bandpass', 2000, 500, 1);
+      if (level >= 1) drum(t, .14, sfxBus, 185);
+      if (level >= 2) tone('triangle', 320, 65, t, .25, .16, sfxBus);
+      if (level >= 3) pluck(note(9), t + .04, .12);
+      if (level >= 4) { drum(t + .07, .23, sfxBus, 108); pluck(note(12), t + .1, .1); }
+    },
     ready: (t, id) => arm(t, id, 'ready'),
     close: (t, id) => arm(t, id, 'close'),
     tap: t => { noise(t, 0.035, 0.6, 'bandpass', 2600, 1800, 3); },
     chalk: t => { for (let i = 0; i < 3; i++) noise(t + i * 0.07, 0.06, 0.16, 'bandpass', 3200 + Math.random() * 1500, 2400, 5); },
     card: t => { noise(t, 0.12, 0.3, 'bandpass', 900, 4200, 1.4); },
-    tick: t => { tone('square', 1150, 900, t, 0.03, 0.16, sfxBus, false); },
+    tick: t => { tone('square', 1150, 900, t, 0.03, 0.16, sfxBus); },
     land: t => { drum(t, 0.7, sfxBus, 170); pluck(note(10), t, 0.4); },
-    clock: t => { tone('sine', 880, 880, t, 0.06, 0.12, sfxBus, false); },
+    clock: t => { tone('sine', 880, 880, t, 0.06, 0.12, sfxBus); },
     right: t => { [5, 7, 9, 10].forEach((d, i) => pluck(note(d, 220), t + i * 0.075, 0.4)); },
     wrong: t => { tone('triangle', 196, 180, t, 0.3, 0.2, sfxBus); tone('triangle', 147, 130, t + 0.16, 0.5, 0.2, sfxBus); },
     hit: (t, p) => { p = p || 1; noise(t, 0.09, 0.5, 'bandpass', 700, 5200, 0.8); drum(t + 0.07, 0.6 + 0.2 * p, sfxBus, 150 + 40 * p); noise(t + 0.07, 0.35, 0.3 * p, 'lowpass', 2600, 160, 1); if (p > 1.4) { noise(t + 0.1, 0.9, 0.3, 'lowpass', 1400, 90, 1); pluck(note(0), t + 0.08, 0.6); } },
@@ -132,7 +205,8 @@
     win: t => { [[5, 0], [7, .16], [8, .32], [10, .5], [10, .9], [12, 1.05], [15, 1.3]].forEach(([d, x]) => { pluck(note(d, 220), t + x, 0.5); pluck(note(d - 5, 220), t + x, 0.35); }); [0, .5, .9, 1.3].forEach(x => drum(t + x, 0.8, sfxBus)); },
     retreat: t => { [9, 8, 6, 5].forEach((d, i) => pluck(note(d, 164), t + i * 0.28, 0.45)); }
   };
+  for (const name of Object.keys(combat)) FX[name] = (t, strength) => battleSound(name, t, strength);
   function sfx(name, arg) { if (!ac || !FX[name] || vol.sfx <= 0) return; try { FX[name](ac.currentTime + 0.005, arg); } catch (e) { console.warn('sfx', name, e); } }
   function setVol(k, v) { vol[k] = v; if (ac) (k === 'music' ? musicBus : sfxBus).gain.setTargetAtTime(v, ac.currentTime, 0.05); }
-  window.Sound = { init, sfx, music, setVol, vol, names: Object.keys(FX) };
+  window.Sound = { init, sfx, music, setVol, vol, names: Object.keys(FX), combat: Object.keys(combat) };
 })();

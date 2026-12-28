@@ -2,9 +2,9 @@
 (function () {
   'use strict';
   const R = window.Rules, L = window.LESSONS, RAW = window.ART || {}, STORY = window.STORY || {}, S = window.Sound;
-  const GC = window.Classroom, AR = window.Arsenal;
+  const C = window.Cloud, GC = window.Classroom, AR = window.Arsenal;
   const { I, N, X, tip, row, live, MISSION: MI, INTENT: IN } = window.Icons;
-  const { $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, calm, sure, cardHTML, digits, center, blow, shut } = window.UI;
+  const { $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, sure, cardHTML, digits, center, blow, shut } = window.UI;
   const scene = (lines, o) => UI.scene(lines, { ...o, readers: K() ? teams() : [] }); // 每一句由一隊唸
 
   /* ---------- 存檔 ---------- */
@@ -12,9 +12,17 @@
   let save = null, canStore = true;
   try { save = JSON.parse(localStorage.getItem(KEY)); } catch (e) { canStore = false; }
   if (!save || !save.classes) save = { cur: null, classes: {}, music: 0.5, sfx: 0.8, timer: true };
-  // 小隊制之前的存檔：牌組留著，打到一半的場次作廢
+  // 舊存檔沒有小隊資料，保留原本的血量和題數。
   const autoTeams = n => Math.max(2, Math.min(9, Math.round(n / 4.7)));
-  function migrate(d) { Object.values(d.classes).forEach(k => { k.teams = k.teams || autoTeams(k.size); for (const id in k.battles) if (!k.battles[id].b.t) delete k.battles[id]; }); return d; }
+  function migrate(d) {
+    for (const k of Object.values(d.classes)) {
+      k.teams ||= autoTeams(k.size);
+      for (const s of Object.values(k.battles)) {
+        if (!s.b.t) s.b = { ...R.newBattle(k.questions), ...s.b, t: {}, spoke: [] };
+      }
+    }
+    return d;
+  }
   migrate(save);
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { if (canStore) toast('這台電腦不能存檔，下課前請匯出備份'); canStore = false; } };
   const K = () => save.classes[save.cur];
@@ -70,8 +78,165 @@
     const k = K();
     $('#screen').innerHTML = `<main class="title"><div class="row" style="justify-content:space-between;align-items:end"><div><h1>鐘響討伐</h1></div>
       <div class="row"><button class="btn box" data-a="class">${k ? I('all') + esc(save.cur) + '（' + seats().filter(s => !s.out).length + ' 人）' : I('all') + '建立班級'}</button>${k && (k.pend || present().some(s => s.tickets)) ? '<button class="btn box main" data-a="open">' + I('ticket') + '全班開卡</button>' : ''}<button class="btn box" data-a="deck" ${k ? '' : 'disabled'}>${I('card')}牌組</button><button class="btn box" data-a="story" ${k && k.story ? '' : 'disabled'}>${I('book')}故事</button><button class="btn box" data-a="home" ${k ? '' : 'disabled'}>${I('home')}回家</button><button class="btn box" data-a="group" ${k ? '' : 'disabled'}>${I('swap')}分組</button><button class="btn box" data-a="seat" ${k ? '' : 'disabled'}>${I('seat')}座位</button><button class="btn box" data-a="opt">${I('gear')}設定</button></div></div>
-      <div class="lessons">${L.map((l, i) => { const bt = k && k.battles[l.id], c = k && k.cleared[l.id]; return `<button class="lesson box" data-a="go" data-i="${i}"><div class="pic" style="${cut(c && ART['s_' + l.key] || ART['b' + l.key])}"></div><h2>${l.boss}</h2><p>${l.key}〈${l.title}〉</p><p class="st-row">${c ? `<span class="tag" ${tip('已討伐', c + ' 次', 1)}>${N('star', '×' + c)}${STORY[l.key] ? STORY[l.key].word : ''}</span>` : bt ? `<span class="tag" ${tip(...(bt.b.lost ? ['上次書頁被吞光', '可以再挑戰'] : bt.ended || bt.day !== today() ? ['帶傷逃走', '下一堂接著打'] : ['打到一半', '點進去接著打']), 1)}>${bt.b.lost ? N('undo') : ''}${N('heart', bt.b.hp)}</span>` : ''}</p>${bt ? `<div class="hp"><i style="width:${100 * bt.b.hp / bt.b.max}%"></i></div>` : ''}</button>`; }).join('')}</div>
-      <p class="label">只記座號，不記姓名。資料存在這台電腦。</p></main>`;
+      <div class="lessons">${L.map((l, i) => { const bt = k && k.battles[l.id], c = k && k.cleared[l.id]; return `<button class="lesson box ${save.raidOpen ? '' : 'sealed'}" data-a="go" data-i="${i}"><div class="pic" style="${cut(c && ART['s_' + l.key] || ART['b' + l.key])}"></div>${save.raidOpen ? '' : '<span class="seal">' + I('lock') + ' 共鬥封印</span>'}<h2>${l.boss}</h2><p>${l.key}〈${l.title}〉</p><p class="st-row">${c ? `<span class="tag" ${tip('已討伐', c + ' 次', 1)}>${N('star', '×' + c)}${STORY[l.key] ? STORY[l.key].word : ''}</span>` : bt ? `<span class="tag" ${tip(...(bt.b.lost ? ['上次書頁被吞光', '可以再挑戰'] : bt.ended || bt.day !== today() ? ['帶傷逃走', '下一堂接著打'] : ['打到一半', '點進去接著打']), 1)}>${bt.b.lost ? N('undo') : ''}${N('heart', bt.b.hp)}</span>` : ''}</p>${bt ? `<div class="hp"><i style="width:${100 * bt.b.hp / bt.b.max}%"></i></div>` : ''}</button>`; }).join('')}</div>
+      <p class="label">${C.on ? '這台電腦只記座號。帳號名單可在班級裡同步。' : '只記座號，不記姓名。資料存在這台電腦。'}　<a class="portal" href="index.html">學生首頁</a></p></main>`;
+  }
+
+  /* 帳號編號只傳給 publish。用班級專屬的摘要比對前後兩次名單，辨認同座號換人。 */
+  async function fingerprints(cid, list) {
+    const encoder = new TextEncoder();
+    return Object.fromEntries(await Promise.all(list.map(async ({ id, no }) => {
+      const bytes = await crypto.subtle.digest('SHA-256', encoder.encode(cid + ':' + id));
+      return [no, Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('')];
+    })));
+  }
+  // 舊備份只有座號。第一次同步若同時有人加入及離開，publish 只提供人數，
+  // 除了已知的搬移外，可能要由老師指出哪些原座號換了人。
+  async function legacyArrivals(list, { added, removed, moved = [] }) {
+    const fresh = new Set();
+    if (!added || !removed) return fresh;
+    const possible = list.map(x => x.no).filter(no => !moved.some(m => m.to === no));
+    if (possible.length === added) return new Set(possible);
+    for (const no of possible) if (moved.some(m => m.from === no)) fresh.add(no);
+    if (fresh.size === added) return fresh;
+    await ask(`<div class="panel"><h2>核對新加入的座號</h2>
+      <p class="lead">舊存檔沒有帳號對照。請選出這次新增的 ${added} 人，這些座號會拿到新牌組。</p>
+      <div class="seats">${possible.map(no => `<button class="seat box ${fresh.has(no) ? 'on' : ''}" data-v="${no}" ${fresh.has(no) ? 'disabled' : ''}>${no}</button>`).join('')}</div>
+      <div class="row center"><button class="btn box main" data-v="ok" disabled>確認</button></div></div>`, {
+      on: (v, b) => {
+        if (v === 'ok') return true;
+        if (fresh.has(+v)) fresh.delete(+v); else fresh.add(+v);
+        b.classList.toggle('on', fresh.has(+v));
+        $('#modal [data-v=ok]').disabled = fresh.size !== added;
+        return false;
+      }
+    });
+    return fresh;
+  }
+  function moveSeats(k, roster, moved = [], arrivals) {
+    const old = k.seats, from = new Map(moved.map(m => [m.to, m.from]));
+    const vacated = new Set(moved.map(m => m.from));
+    const previous = new Map(Object.entries(k.roster || {}).map(([n, id]) => [id, +n]));
+    const dest = new Map();
+    // 一律從同一份快照拿牌。座號、分組與出缺席留在目的地。
+    k.seats = old.map(place => {
+      const no = place.no, id = roster[no];
+      let source = from.get(no);
+      if (k.roster) {
+        // 舊備份有可能落後雲端多次搬移，依本機那一版的座號核對來源。
+        if (!source || k.roster[source] !== id) source = previous.get(id);
+      } else if (!source && !vacated.has(no) && id && !arrivals.has(no)) source = no;
+      if (source) dest.set(source, no);
+      if (source === no || (!id && !vacated.has(no) && !k.roster?.[no])) return place;
+      const seat = { ...(old[source - 1] || R.newSeat(no)), no, absent: place.absent };
+      for (const field of ['team', 'out']) {
+        if (field in place) seat[field] = place[field]; else delete seat[field];
+      }
+      return seat;
+    });
+    if (k.pend) {
+      k.pend = k.pend.filter(([no]) => dest.has(no)).map(([no, uid]) => [dest.get(no), uid]);
+      if (!k.pend.length) delete k.pend;
+    }
+    if (k.lamps) k.lamps = k.lamps.filter(no => dest.has(no)).map(no => dest.get(no));
+    for (const [day, paid] of Object.entries(k.paid || {})) {
+      k.paid[day] = paid.flatMap(entry => {
+        const i = entry.lastIndexOf('#'), no = dest.get(+entry.slice(i + 1));
+        return no ? [entry.slice(0, i + 1) + no] : [];
+      });
+    }
+    k.roster = roster;
+  }
+  async function teacherLogin(publish) {
+    let login, live = true;
+    const v = await ask(`<div class="panel prep"><h2>${publish ? '讓這班學生用帳號登入' : '學生帳號'}</h2>
+      <p class="lead" id="auth-msg">正在準備登入…</p>
+      <div class="row center"><button class="btn box" data-v="">${publish ? '只匯入這台電腦' : '返回'}</button>
+      <button class="btn box main" data-v="auth" disabled>用 Google 登入${publish ? '並同步名單' : ''}</button></div></div>`, {
+      esc: true, ready: m => {
+        const msg = m.querySelector('#auth-msg');
+        C.init().then(() => {
+          if (!live) return;
+          msg.textContent = publish ? '只同步帳號編號與座號。這次未匯入的學生會移出名單，存檔保留。' : '請用已登記的老師帳號。';
+          m.querySelector('[data-v=auth]').disabled = false;
+        }, e => { msg.textContent = e.message; });
+      },
+      on: v => { if (v) login = C.login(); }
+    });
+    live = false;
+    if (!v) return false;
+    await login; return true;
+  }
+  async function publishRoster(rows) {
+    try {
+      if (!await teacherLogin(true)) return;
+      const k = K(), list = rows.filter(r => r.no && r.id).map(({ id, no }) => ({ id, no }));
+      k.cid ||= C.newId(); store();
+      const roster = await fingerprints(k.cid, list);
+      const result = await C.publish(k.cid, list);
+      const arrivals = !k.roster && await legacyArrivals(list, result);
+      moveSeats(k, roster, result.moved, arrivals); store();
+      toast(`名單已同步　新增 ${result.added} 人，移出 ${result.removed} 人`);
+    } catch (e) { toast('本機已匯入。' + e.message); }
+  }
+  async function accounts() {
+    $('#toast').classList.remove('show');
+    const k = K();
+    try {
+      if (!C.user) await C.init();
+      if (!C.user && !await teacherLogin(false)) return;
+      let group;
+      for (;;) {
+        try {
+          const current = await C.getClass(k?.cid || C.newId());
+          group = k?.cid && current;
+          break;
+        } catch (e) {
+          let login;
+          const v = await ask(`<div class="panel prep"><h2>學生帳號</h2>
+            <p class="lead" role="alert">${esc(e.message)}</p>
+            <div class="row center"><button class="btn box" data-v="">返回</button>
+            <button class="btn box" data-v="logout">登出</button>
+            <button class="btn box main" data-v="switch">換帳號</button></div></div>`, {
+            esc: true, on: v => { if (v === 'switch') login = C.login(); }
+          });
+          if (!v) return;
+          if (v === 'logout') return await C.logout();
+          await login;
+        }
+      }
+      for (;;) {
+        const v = await ask(`<div class="panel prep"><h2>學生帳號</h2>
+          <p class="lead">老師已登入　${esc(save.cur || '')}</p>
+          ${group ? `<div class="form">
+            <div class="row center tag">${N('all', group.size + ' 人')} 名單已同步</div>
+            <div class="row center">鐘紋 ${Array.from({ length: 6 }, (_, i) => `<button class="btn box small ${group.raid === i ? 'on' : ''}" data-v="r${i}">${i}</button>`).join('')}</div>
+            <label class="field">本週課次<select id="weekly"><option value="">照輪流</option>${L.map(l => `<option value="${l.key}" ${l.key === group.lesson ? 'selected' : ''}>${l.key}〈${l.title}〉</option>`).join('')}</select></label>
+            <button class="pledge box" data-v="announce"><span>學生端的共鬥鐘</span><b>${group.open ? '開放' : '封印中'}</b></button>
+            <button class="btn box" data-v="scores">全班本週分數</button>
+            <button class="btn box small" data-v="wipe">刪除整班雲端資料</button></div>` : '<p class="lead">還沒有同步名單。請從 Google Classroom 匯入。</p>'}
+          <div class="row center"><button class="btn box" data-v="logout">登出</button><button class="btn box main" data-v="">返回</button></div></div>`, {
+          esc: true, ready: (m, done) => { if (group) m.querySelector('select').onchange = e => done('l' + e.target.value); }
+        });
+        if (!v) return;
+        if (v === 'logout') return await C.logout();
+        if (v === 'scores') {
+          if (!await sure('先把投影切黑', '這裡會看到每位學生的座號與分數。', '看分數')) continue;
+          const rows = await C.scores(k.cid, Ladder.nowWeek());
+          await ask(`<div class="panel prep"><h2>全班本週分數</h2><div class="scroll board">${rows.map(x =>
+            `<div>${N('seat', x.no + ' 號')}${N('up', '第 ' + (x.lv + 1) + ' 重')}${N('star', x.score)}</div>`).join('') || '本週還沒有分數'}</div>
+            <div class="row center"><button class="btn box main" data-v="">關閉</button></div></div>`, { esc: true });
+          continue;
+        }
+        if (v === 'wipe') {
+          if (!await sure(`刪除${save.cur}的雲端資料？`, '會刪除整班的雲端名單、存檔、每週分數與榜單，無法復原。各自裝置上的資料會保留。', '刪除')) continue;
+          await C.wipeClass(k.cid); delete k.cid; delete k.roster; store(); toast('已刪除整班雲端資料'); return;
+        }
+        if (v === 'announce' && !group.open && !await sure('開放共鬥？', '學生的鐘會打開，顯示「上課見」。這台電腦的開戰權限由設定控制。', '開放')) continue;
+        if (v[0] === 'l' && !await sure('更改本週課次？', '已經交的分數會留在榜上。', '更改')) continue;
+        group = await C.setClass(k.cid, v === 'announce' ? { open: !group.open } : v[0] === 'r' ? { raid: +v.slice(1) } : { lesson: v.slice(1) });
+      }
+    } catch (e) { toast(e.message); }
   }
 
   async function classForm(must) {
@@ -81,8 +246,9 @@
       <div class="cols"><label class="field">班級代號（不要用姓名）<input id="cn" maxlength="8" value="${esc(save.cur || '甲')}"></label><label class="field">人數<input id="cs" type="number" min="2" max="60" value="${k ? k.size : 28}"></label></div>
       <div class="cols"><label class="field">幾隊<input id="ct" type="number" min="2" max="9" value="${k ? k.teams : 6}"></label><label class="field">一場幾題<input id="cq" type="number" min="4" max="40" value="${k ? k.questions : 12}"></label></div>
       </div>
-      <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="gc">從 Google Classroom 匯入</button><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">儲存</button></div></div>`,
+      <div class="row center" style="margin-top:1.2em">${C.on ? '<button class="btn box" data-v="accounts">學生帳號</button>' : ''}<button class="btn box" data-v="gc">從 Google Classroom 匯入</button><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">儲存</button></div></div>`,
       { esc: true, on: (v, b) => { if (v !== 'save') return; const n = $('#cn').value.trim(), z = +$('#cs').value, q = +$('#cq').value, g = +$('#ct').value; if (!n || !(z >= 2 && z <= 60) || !(q >= 4 && q <= 40) || !(g >= 2 && g <= 9 && g <= z)) { toast('請填代號；人數 2–60，隊數 2–9（不能比人數多），題數 4–40'); return false; } setClass(n, z, q, g); } });
+    if (v === 'accounts') { await accounts(); title(); return false; }
     if (v === 'gc') { const ok = await classroomImport(); if (!must) title(); return ok; }
     if (v.startsWith('use:')) save.cur = v.slice(4);
     if (v) store();
@@ -117,27 +283,31 @@
 
   async function classroomPreview(d) {
     const rows = GC.seatRows(d.students), on = new Set(d.groups.length >= 2 && d.groups.length <= GC.MAX_TEAM ? d.groups.map(g => g.id) : []), use = () => d.groups.filter(g => on.has(g.id));
-    const v = await ask(`<div class="panel" style="--w:60em"><h2>核對座號與分組</h2><p class="lead">${rows.length} 位學生。${rows.some(r => r.guess) ? '黃框的座號是系統補的，請確認。' : '座號取自帳號名稱。'}</p><div class="form">
+    const selected = () => rows.filter(r => r.no !== null);
+    const v = await ask(`<div class="panel" style="--w:60em"><h2>核對座號與分組</h2><p class="lead">${rows.length} 位學生。${rows.some(r => r.guess) ? '黃框的座號是系統補的，請確認。' : '座號取自帳號名稱。'}清空座號就不匯入。</p><div class="form">
       ${d.groups.length ? `<div class="row">${d.groups.map(g => `<button class="btn box small" data-v="g${esc(g.id)}">${esc(g.title)}（${g.members.length}）</button>`).join('')}</div>` : ''}<p class="label" id="gs"></p>
+      ${C.on ? '<p id="gc-count" class="tag" aria-live="polite"></p>' : ''}
       <div class="gc-list scroll">${rows.map((r, i) => `<label class="${r.guess ? 'guess' : ''}"><input type="number" min="1" max="60" data-i="${i}" value="${r.no || ''}" aria-label="${esc(r.name)}的座號"><span>${esc(r.name)}</span><em></em></label>`).join('')}</div>
-      <label class="field">匯入到哪一班（代號）<input id="gn" maxlength="8" value="${esc(save.cur || '甲')}"></label><p class="label">代號相同會更新該班的座號與分組，牌組留在原本的座號；輸入新代號會建立新班級。</p></div>
+      <label class="field">匯入到哪一班（代號）<input id="gn" maxlength="8" value="${esc(save.cur || '甲')}"></label><p class="label">代號相同會更新該班的座號與分組，同步名單後牌組跟著帳號搬移，只匯入本機時留在原座號；輸入新代號會建立新班級。</p></div>
       <div class="row center" style="margin-top:1.2em"><button class="btn box" data-v="">取消</button><button class="btn box main" data-v="save">匯入</button></div></div>`, {
       esc: true,
       ready: m => {
         m.draw = () => {
-          const a = GC.assign(rows, use()); m.querySelectorAll('[data-v^=g]').forEach(b => { const i = use().findIndex(g => 'g' + g.id === b.dataset.v); b.classList.toggle('on', i >= 0); b.setAttribute('aria-pressed', i >= 0); });
+          if (C.on) { const n = selected().length; $('#gc-count').textContent = `共 ${n} 人，榜單列前 ${Ladder.topN(n)} 名`; }
+          const a = GC.assign(selected(), use()); m.querySelectorAll('[data-v^=g]').forEach(b => { const i = use().findIndex(g => 'g' + g.id === b.dataset.v); b.classList.toggle('on', i >= 0); b.setAttribute('aria-pressed', i >= 0); });
           m.querySelectorAll('.gc-list em').forEach((e, i) => { const t = a.team[rows[i].id]; e.textContent = t ? `第 ${t} 隊` : ''; });
           $('#gs').textContent = d.warn ? d.warn + '。可以先匯入學生，再手動分組。' : !d.groups.length ? '這門課沒有分組，匯入後可用「分組」拖曳調整。' : on.size ? `用這 ${on.size} 組，依序是第 1 到第 ${on.size} 隊。${a.loose ? `有 ${a.loose} 人沒有組，已補到人少的隊。` : ''}${a.twice ? `有 ${a.twice} 人在兩組以上，算在第一組。` : ''}` : '點選要用的組，2 到 9 組。都不選就只匯入學生。';
         };
-        m.querySelector('.gc-list').oninput = e => { const r = rows[e.target.dataset.i]; r.no = e.target.value === '' ? null : +e.target.value; r.guess = false; e.target.closest('label').classList.remove('guess'); };
+        m.querySelector('.gc-list').oninput = e => { const r = rows[e.target.dataset.i]; r.no = e.target.value === '' ? null : +e.target.value; r.guess = false; e.target.closest('label').classList.remove('guess'); m.draw(); };
         m.draw();
       },
       on: v => {
         if (!v) return; if (v !== 'save') { const id = v.slice(1); on.has(id) ? on.delete(id) : on.add(id); $('#modal').draw(); return false; }
-        const n = $('#gn').value.trim(), bad = !n ? '請填班級代號' : GC.problem(rows) || (on.size === 1 || on.size > GC.MAX_TEAM ? '要選 2 到 9 組，或都不選' : '') || GC.empty(rows, use()); if (bad) { toast(bad); return false; }
-        applyRoster(n, rows, use());
+        const n = $('#gn').value.trim(), bad = !n ? '請填班級代號' : GC.problem(selected()) || (on.size === 1 || on.size > GC.MAX_TEAM ? '要選 2 到 9 組，或都不選' : '') || GC.empty(selected(), use()); if (bad) { toast(bad); return false; }
+        applyRoster(n, selected(), use());
       }
     });
+    if (v && C.on) await publishRoster(selected());
     return !!v;
   }
   function applyRoster(name, rows, groups) {
@@ -189,6 +359,8 @@
   async function options() {
     const v = await ask(`<div class="panel" style="--w:40em"><h2>設定</h2><div class="form" style="margin-top:1em">
       <label class="field">配樂音量<input type="range" id="vm" min="0" max="1" step=".05" value="${save.music}"></label><label class="field">音效音量<input type="range" id="vs" min="0" max="1" step=".05" value="${save.sfx}"></label>
+      ${UI.intensity()}
+      <button class="pledge box" data-v="raid"><span>${I('bell')} 課堂共鬥</span><b>${save.raidOpen ? '開放' : '封印中'}</b></button>
       <button class="pledge box" data-v="timer"><span>作答倒數</span><b id="tm">${save.timer ? '開' : '關'}</b></button>
       <button class="pledge box" data-v="story"><span>劇情</span><b id="sy">${save.story !== false ? '開' : '關'}</b></button>
       <button class="pledge box" data-v="fail"><span>失敗機制<br><span class="label">魔王會吞書頁，吞光就輸。下一場開戰時生效</span></span><b id="fa">${FAIL[save.fail || 'std']}</b></button>
@@ -197,16 +369,24 @@
       <div class="row center" style="margin-top:1.4em"><button class="btn box main" data-v="ok">完成</button></div></div>`, {
       ready: () => { $('#vm').oninput = e => { save.music = +e.target.value; S.setVol('music', save.music); }; $('#vs').oninput = e => { save.sfx = +e.target.value; S.setVol('sfx', save.sfx); }; },
       on: v => {
+        if (v === 'intensity') { FX.setSoft(!UI.calm); $('#modal [data-v=intensity] b').textContent = UI.calm ? '柔和' : '完整'; return false; }
         if (v === 'story') { save.story = save.story === false; $('#sy').textContent = save.story ? '開' : '關'; return false; }
         if (v === 'fin') { save.fin = save.fin === false; $('#fi').textContent = save.fin ? '開' : '關'; return false; }
         if (v === 'fail') { const a = Object.keys(FAIL); save.fail = a[(a.indexOf(save.fail || 'std') + 1) % a.length]; $('#fa').textContent = FAIL[save.fail]; return false; }
         if (v === 'timer') { save.timer = !save.timer; $('#tm').textContent = save.timer ? '開' : '關'; return false; }
         if (v === 'full') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => toast('這個瀏覽器不支援全螢幕')); return false; }
         if (v === 'out') { backup(''); return false; }
-        if (v === 'in') { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (!valid(d)) throw 0; const n = x => Object.keys(x.classes).join('、') || '沒有班級'; if (await sure('用備份蓋掉現在的資料？', `備份：${n(d)}。目前：${n(save)}。蓋掉前會先下載一份目前的資料。`, '覆蓋')) { backup('覆蓋前'); save = migrate(d); store(); await wait(600); } location.reload(); } catch (e) { toast('這不是鐘響討伐的備份檔，沒有更動資料'); } }; i.click(); return false; }
+        if (v === 'in') { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = async () => { try { const d = JSON.parse(await i.files[0].text()); if (!valid(d)) throw 0; const n = x => Object.keys(x.classes).join('、') || '沒有班級'; if (await sure('用備份蓋掉現在的資料？', `備份：${n(d)}。目前：${n(save)}。蓋掉前會先下載一份目前的資料。`, '覆蓋')) { backup('覆蓋前'); save = migrate(d); save.raidOpen = false; store(); await wait(600); } location.reload(); } catch (e) { toast('這不是鐘響討伐的備份檔，沒有更動資料'); } }; i.click(); return false; }
       }
     });
     store();
+    if (v === 'raid') {
+      if (save.raidOpen || await sure('開放課堂共鬥？', '這台電腦的所有班級都能選課開戰。', '開放')) {
+        save.raidOpen = !save.raidOpen; store();
+        if (!save.raidOpen && B) { title(); toast('戰鬥已保留'); }
+      }
+      return options();
+    }
     if (v === 'odds') { await odds(); return options(); } if (v === 'wand') { await AR.pair(); return options(); }
     B ? battleUI() : title();
   }
@@ -222,7 +402,7 @@
   async function choose(sy, key) {
     const p = sy.pick, v = await ask(`<div class="panel" style="--w:58em"><h2>${esc(p.q)}</h2><p class="lead">${N('hand')}</p><div class="cols pick"><button class="bet box" data-v="a"><h3>${esc(p.a[0])}</h3><p class="ef" ${tip('蓄力', '每一隊蓄力兩格，下次上場打得更重')}>${row(N('all'), N('bolt', '+2'))}</p></button><button class="bet box" data-v="b"><h3>${esc(p.b[0])}</h3><p class="ef" ${tip('先攻', '魔王先少 5% 血量')}>${row(N('skull'), N('heart', '−5%'))}</p></button></div></div>`, { ready: m => digits(m, '.bet') });
     await scene([p[v].slice(1)], { key, name: sy.name }); tell(key + 'open');
-    if (v === 'a') { R.applyMission(bt(), 'charge'); store(); battleUI(); toast(row(N('all'), N('bolt', '+2')), 1); } else await strike(R.applyMission(bt(), 'strike'), 0.6);
+    if (v === 'a') { R.applyMission(bt(), 'charge'); store(); battleUI(); UI.signal('rally','+2'); toast(row(N('all'), N('bolt', '+2')), 1); } else await strike(R.applyMission(bt(), 'strike'));
     store();
   }
   /* 血量降到三分之二、三分之一時，魔王想起一段往事。 */
@@ -247,6 +427,8 @@
   const bt = () => B.b;
 
   async function start(i) {
+    if (!save.raidOpen) return ask(`<div class="panel chime">${Icons.bell(false)}<h2>共鬥封印中</h2>
+      <p class="lead">鐘還沒響，三頁故事等著全班一起翻開。</p><button class="btn box main" data-v="">返回</button></div>`, { esc: true });
     if (!K() && !(await classForm(true))) return title();
     const l = L[i], k = K(), day = today();
     let s = k.battles[l.id];
@@ -283,6 +465,8 @@
       await scene(sy.open, { key: l.key, name: sy.name });
     }
     boss.load(RAW['b' + l.key], l.tint, true); $('#stage').classList.remove('off'); battleUI();
+    UI.heat(B.streak || 0);
+    if (B.pending) return finish();
     busy = true; S.sfx('roar'); FX.shake($('#stage'), 10); await banner(l.boss, B.again && !B.used ? N('undo') + N('heart', bt().hp) : bt().hp < bt().max && !B.used ? N('heart', bt().hp) : esc(l.epithet), 1); if (B.lamps && !B.used && !B.lit) { B.lit = 1; store(); S.sfx('level'); for (let i = 0; i < B.lamps; i++) setTimeout(() => pt.burst(innerWidth * (0.12 + 0.76 * (i + 0.5) / B.lamps), innerHeight * (0.72 + rnd() * 0.08), 16, { kind: 'star', r: 3, v: 130, g: -40, life: 1.4, cols: ['#f2c94c', '#fff6d6'] }), i * 70); await banner(`${B.lamps} 盞燈亮著`, N('all') + N('bolt', `+${Math.round(R.lampSteps(B.lamps, k.size) * R.CFG.chargeStep * 100)}%`), 1); }
     if (fresh) await choose(sy, l.key); if (!bt().brink && R.finReady(bt())) { bt().hp = R.lineOf(bt()); await brink(); } /* 舊存檔可能已經低於兩成 */ if (B.used >= B.plan) return lastCall(); if (bt().vote) await vote(); busy = false; say(R.pick(l.lines, rnd)); battleUI();
   }
@@ -336,23 +520,42 @@
       <div class="row center">${undo ? `<button class="btn box small" data-v="u">${I('undo')}復原</button>` : ''}<button class="btn box small" data-v="none" ${tip('照常打', '不選守、攻或破招')}>${I('skip')}都不選</button></div></div>`, { ready: m => { S.sfx('charge'); digits(m, '.bet'); } });
     if (v === 'u') return restore(undo);
     snap(); K().voted = 1; R.setStance(b, v === 'none' ? null : v, T && T.id); store(); battleUI();
+    if (v === 'def') UI.signal('ward','+30%');
+    if (v === 'atk') UI.signal('rally','×'+C.atk);
     if (v === 'break') return turn(T, false);
   }
   /* 大招落下 */
   async function pageHit(e) {
-    const b = bt(); S.sfx('roar'); battleUI();
-    if (e.loss) { FX.shake($('#app'), 16); document.querySelectorAll('.pgs i').forEach((x, i) => { if (i >= b.pages && i < b.pages + e.loss) { const r = x.getBoundingClientRect(); pt.burst(r.left + r.width / 2, r.top + r.height / 2, 40, { v: 260, g: -80, life: 1.3, cols: ['#f7f7f2', '#d8d4c8'] }); } }); }
-    else S.sfx('guard');
-    await banner(e.loss ? '吞字' : e.broken ? '大招取消' : '守住了', (e.loss ? N('page', '−' + e.loss) : e.broken ? N('burst') : N('shield')) + (e.stop ? N('shield', e.stop) : ''), 1);
+    const b = bt(), max = R.MODES[b.mode].pages;
+    function pages(n) {
+      $('#p-pg').textContent = n;
+      document.querySelectorAll('.pgs i').forEach((x,i)=>x.classList.toggle('gone',i>=n));
+    }
+    pages(b.pages+e.loss);
+    await UI.incoming({ m:{ a:e.loss+e.stop || 1, cancel:e.broken }, dmg:e.loss, blocked:e.stop,
+      shield:b.block+e.stop, hp:b.pages, max, raid:true, defeat:b.lost,
+      update(n,rest,instant) {
+        pages(n);
+        if (instant || !e.loss || n!==b.pages) return;
+        document.querySelectorAll('.pgs i').forEach((x,i)=>{
+          if (i<n || i>=n+e.loss) return;
+          const r=x.getBoundingClientRect();
+          pt.burst(r.left+r.width/2,r.top+r.height/2,8,{v:260,g:-80,life:1.3,cols:['#f7f7f2','#d8d4c8']});
+        });
+      }
+    });
+    battleUI();
   }
   /* 書頁歸零的最後機會，每場一次 */
   async function lastPage() {
     await banner('最後一頁', N('hand') + '一半以上的隊答對' + N('page', '+1'), 1);
     const all = teams(), qi = nextQ(), { ok } = await question(cur, qi, { volley: true, who: '最後一頁', others: all }); record(qi, ok.length * 2 >= all.length); R.assist(bt(), ok);
-    const kept = R.stand(bt(), ok.length, all.length); battleUI(); S.sfx(kept ? 'level' : 'shell'); await banner(kept ? '留住了' : '沒能留住', N('hand', `${ok.length}／${all.length}`) + (kept ? N('page', 1) : ''), 1);
+    const kept = R.stand(bt(), ok.length, all.length); store(); battleUI();
+    if (kept) UI.signal('mend','+1',1,$('#p-pg'),'page'); else S.sfx('shell');
+    await banner(kept ? '留住了' : '沒能留住', N('hand', `${ok.length}／${all.length}`) + (kept ? N('page', 1) : ''), 1);
   }
   function rollHp(e, to, max) {
-    const from = e.hp == null || calm ? to : e.hp, t0 = performance.now(); e.hp = to; const id = e.run = {};
+    const from = e.hp == null || UI.calm ? to : e.hp, t0 = performance.now(); e.hp = to; const id = e.run = {};
     (function go() { if (e.run !== id) return; const k = from === to ? 1 : Math.min(1, (performance.now() - t0) / 500); e.textContent = Math.round(from + (to - from) * (1 - (1 - k) ** 3)) + '／' + max; if (k < 1) requestAnimationFrame(go); })();
   }
   function say(t) { const e = $('#say'); if (!e) return; e.textContent = t; e.classList.add('show'); clearTimeout(say.h); say.h = setTimeout(() => { const x = $('#say'); x && x.classList.remove('show'); }, 3600); }
@@ -377,6 +580,7 @@
   function record(qi, right) {
     const k = K(), m = k.missed[cur.id] || (k.missed[cur.id] = []), at = m.indexOf(qi);
     B.stats.total++; markSeen(qi);
+    B.streak = right ? (B.streak || 0) + 1 : 0; UI.heat(B.streak);
     if (right) { B.stats.right++; if (at >= 0) m.splice(at, 1); }
     else { if (at < 0) m.push(qi); if (!B.stats.miss.includes(qi)) B.stats.miss.push(qi); if (!B.requeue.some(x => x.q === qi)) B.requeue.push({ q: qi, at: bt().q + 4 }); }
   }
@@ -395,6 +599,7 @@
       ${save.timer ? '<div class="timebar"><i></i></div>' : ''}<div id="after">${others.length ? `<p class="cue" ${tip(o.volley ? '每一隊比手勢' : '其他隊比手勢', '討論好，用手指比 1–4，舉著不要換', 1)}>${N(o.volley ? 'all' : 'hand', '1–4')}</p>` : ''}<div class="row center" style="margin-top:.4em">${o.volley ? '<button class="btn box main" data-v="show">公布答案</button>' : '<button class="btn box small" data-v="none">沒有作答</button>'}</div></div></div>`, {
       ready: m => {
         (function run() { const i = m.querySelector('.timebar i'); if (!i || locked) return; const k = Math.max(0, 1 - (performance.now() - t0) / 1000 / T), s = Math.ceil(k * T); i.style.transform = `scaleX(${k})`; if (s <= 5 && s !== beat && s > 0) { beat = s; S.sfx('clock'); m.querySelector('.timebar').classList.add('low'); } if (k > 0) raf = requestAnimationFrame(run); else { S.sfx('bell'); toast('時間到'); } })();
+        if (o.clue) UI.signal('insight','−1',1,m.querySelector('.opt.cut'));
         onkeydown = e => {
           // 按住不放，或畫面剛換就按到的鍵，一律不算
           if (e.repeat || performance.now() - tk < 550) { if (e.key === 'Enter') e.preventDefault(); return; }
@@ -426,53 +631,124 @@
 
   /* ---------- 攻擊演出 ---------- */
   /* help：助攻的隊。每一隊先把自己加的傷害送出去，再合成一擊 */
-  async function strike(n, power, col, help) {
-    if (!n) { // 進了最後一擊，一般攻擊打不動
-      if (R.finReady(bt())) { S.sfx('guard'); boss.hurt = 0.25; toast(X('atk') + N('star', '武器收尾'), 1); await wait(700); } return;
+  // 依實際答對次數累計。每隊只加「加入這隊前後」的差，取整誤差不會累積。
+  function withTeams(parts, list, value) {
+    const counts = new Map();
+    for (const t of list) counts.set(t.id, (counts.get(t.id) || 0) + 1);
+    let k = 0, prev = value(0);
+    for (const [id, count] of counts) {
+      k += count;
+      const sum = value(k);
+      parts.push({ k: 'hand', label: id + ' 隊', op: '+', n: sum - prev, value: sum });
+      prev = sum;
     }
-    const tm = teams(), rows = document.querySelectorAll('#p-tms .tm'), hs = help ? tm.filter(T => help.list.includes(T)) : [], cnt = T => help.list.filter(x => x === T).length, [cx, cy] = center();
-    if (hs.length && help.add > 0) {
-      let sum = 0; hs.map(T => { const u = Math.round(help.add * sum / help.list.length); sum += cnt(T); return [T, Math.round(help.add * sum / help.list.length) - u]; }).forEach(([T, a], i) => setTimeout(() => {
-        const r = rows[tm.indexOf(T)].getBoundingClientRect(); S.sfx('card');
-        float(`${T.id} 隊${a ? ' +' + a : ''}`, 'aid', r.left + r.width / 2 + 20, r.top + r.height / 2); pt.fly(r.left + r.width / 2, r.top + r.height / 2, cx, cy, '#f2c94c');
-      }, i * 130)); await wait(hs.length * 130 + 420);
-    }
-    await blow(n, power, col, cur.tint);
-    battleUI(); await wait(650);
-    if (!bt().over) say(R.pick(power > 1 ? cur.hurt : ['再來。', '還沒完。', '下一個是誰？'], rnd));
-    await wait(450);
+    return parts;
   }
-  async function healShow(n) { if (n <= 0) return; const [x, y] = center(); S.sfx('heal'); float('+' + n, 'dmg heal', x, y); battleUI(); await wait(800); }
+  function attackParts(T, card, chain, right, list, share, proxy) {
+    const args = [bt(), T, card, chain, right];
+    return withTeams(R.parts(...args, 0, proxy), list, k => {
+      const n = R.damage(...args, share(k));
+      return proxy ? Math.round(n * 1.5) : n;
+    });
+  }
+  function attack(raw, dmg, parts, quiet) {
+    const b = bt(), best = B.peak ?? B.stats.best;
+    const record = !!dmg && raw > best;
+    B.peak = Math.max(best, dmg ? raw : 0);
+    return { raw, dmg, parts, quiet, record, hp: b.hp, max: b.max, kill: b.over, tint: cur.tint, heat: B.streak, raid: true };
+  }
+  async function strike(o) {
+    if (typeof o === 'number') {
+      const raw = Math.round(bt().max * .05);
+      o = attack(raw, o, [{ k: 'all', label: '合力一擊', op: '+', n: raw }]);
+      store();
+    }
+    if (o.raw) await blow(o);
+    battleUI();
+    if (!bt().over && o.dmg) say(R.pick(o.quiet ? ['再來。', '還沒完。', '下一個是誰？'] : cur.hurt, rnd));
+  }
+  async function healShow(n) { if (n <= 0) return; battleUI(); await UI.showEffect(()=>UI.signal('drain','+'+n)); }
+  function intentFx(id) {
+    const b = bt();
+    if (id === 'shell') UI.signal('plate','40%');
+    if (id === 'fog') UI.signal('slow',b.fogLeft,1,$('#p-in'),'fog');
+    if (id === 'drain') UI.signal('drain','6%');
+    if (id === 'ink') UI.signal('enrage','+1',1,null,'ink');
+  }
 
   /* 魔王被打到剩兩成血：停住，做牠自己的動作，露出破綻。每場一次，之後維持這個姿勢 */
   async function brink() {
-    const b = bt(); if (b.brink || !R.finReady(b)) return false;
-    await beats(); // 往事先說完，再演這一段
-    const [name, text, line] = cur.brink || ['破綻', '牠快撐不住了。', '……'], [x, y, w] = center(), cols = ['#f7f7f2', cur.tint, '#f2c94c'];
-    b.brink = 1; store(); boss.hurt = 1; S.sfx('hit', 2); FX.shake($('#app'), 18); await wait(calm ? 200 : 420);
-    battleUI(); S.sfx('charge');
-    for (let i = 0; i < (calm ? 4 : 18); i++) { const a = rnd() * 6.28; setTimeout(() => pt.fly(x + Math.cos(a) * w * 0.9, y + Math.sin(a) * w * 0.7, x, y, cols[i % 3]), i * 45); }
-    await wait(1150); S.sfx('roar'); FX.shake($('#stage'), 16); [0.5, 0.75, 1].forEach((r, i) => setTimeout(() => pt.ring(x, y, w * r, cols[i]), i * 130));
-    pt.burst(x, y, 130, { v: 520, g: cur.ambient === 'drip' ? 700 : 60, life: 1.9, r: cur.ambient === 'petal' ? 8 : 4, kind: cur.ambient === 'petal' ? 'petal' : 'dust', cols: [cur.tint, '#f7f7f2'] });
-    say(line); await banner(name, `${esc(text)}<br>${X('atk')}　${N('ok')}${N('star', '武器收尾')}`, 1); await wait(500); return true;
+    const b = bt(); if (b.brink || !R.finReady(b)) return;
+    await beats();
+    const [name, text, line] = cur.brink || ['破綻', '牠快倒下了。', '……'], [x, y, w] = center();
+    b.brink = 1; store(); battleUI(); say(line);
+    toast(esc(name) + ' · ' + esc(text) + '　' + N('star', '武器收尾'), 1);
+    if (UI.calm) return;
+    S.sfx('charge');
+    const cues = [];
+    for (let i = 0; i < 7; i++) {
+      const a = i * Math.PI * 2 / 7;
+      cues.push([i * 28, () => pt.fly(x + Math.cos(a) * w * .6, y + Math.sin(a) * w * .5, x, y, cur.tint)]);
+    }
+    cues.push([510, () => {
+      pt.ring(x, y, w * .6, cur.tint); S.sfx('land');
+      pt.burst(x, y, 54, { v: 380, life: .5, cols: [cur.tint, '#fffdf4'] });
+    }]);
+    await UI.timeline(820, null, () => {}, cues);
   }
-  /* 最後一擊：剩兩成血後，答對的隊揮一次武器。T：這次出手的隊，沒答對就沒有 */
+  // 武器選定前先記下待辦，落筆後先扣血、推進回合並存檔，再播放分數。
   async function finale(T, aid) {
-    const first = await brink(), b = bt(); if (!T || !R.finReady(b)) return; const k = K(), best = k.arms || (k.arms = {});
-    const h = await AR.choose(T, { hp: b.hp, max: b.max, best, first, aid: aid || 0 }), n = R.finHit(b, h.w.power, window.Arms.force(h.s), aid); if (h.pts !== h.w.shape) best[h.w.id] = Math.max(best[h.w.id] || 0, Math.round(h.s * 100));
-    B.stats.best = Math.max(B.stats.best, n); await AR.show(h, n); battleUI(); if (!b.over) { say(R.pick(cur.hurt, rnd)); toast(`${N('heart', b.hp)}${N('ok')}再揮一次`, 1); } await wait(700);
+    await brink(); const b = bt(); if (!T || !R.finReady(b)) return;
+    const k = K(), best = k.arms || (k.arms = {});
+    let shot;
+    const h = await AR.choose(T, { hp: b.hp, max: b.max, best, aid: aid || 0, settle: h => {
+      const force = window.Arms.force(h.s), before = b.hp, parts = R.finParts(b, h.w.power, force, aid);
+      const raw = R.finHit(b, h.w.power, force, aid);
+      if (h.pts !== h.w.shape) best[h.w.id] = Math.max(best[h.w.id] || 0, Math.round(h.s * 100));
+      h.raw = raw; shot = attack(raw, before - b.hp, parts);
+      B.stats.best = Math.max(B.stats.best, raw);
+      if (B.pending) { B.pending.total += shot.dmg; advance(); }
+      store();
+    } });
+    const skipped = await AR.show(h, shot); battleUI();
+    if (!b.over) { say(R.pick(cur.hurt, rnd)); toast(`${N('heart', b.hp)}${N('ok')}再揮一次`, 1); }
+    return { skipped, raw: shot.raw, dmg: shot.dmg };
   }
-  /* 一次出手結束：推進題數、魔王意圖、勝敗。 */
-  async function finish(times, cost, T, aid) {
-    B.used += cost; await finale(T, aid);
-    for (const e of R.endTurn(bt(), rnd, times, teams().length)) {
+  function advance() {
+    const p = B.pending;
+    if (!p.events) p.events = p.mission ? [] : R.endTurn(bt(), rnd, p.times, teams().length);
+  }
+  function prepare(times, cost, T, aid, shot, mission = false) {
+    B.used += cost;
+    B.pending = { times, team: T?.id, aid, total: shot?.dmg || 0, mission };
+    if (!R.finReady(bt()) || !T) advance();
+    store();
+  }
+  async function finish() {
+    const p = B.pending;
+    let result;
+    if (!p.events) {
+      result = await finale(teams().find(t => t.id === p.team), p.aid);
+      if (!p.events) { advance(); store(); }
+    } else if (!bt().brink && R.finReady(bt())) await brink();
+    UI.gain('atk', '本回合合計 ' + p.total);
+    for (const e of p.events) {
       if (e.t === 'page') { await pageHit(e); if (bt().edge) await lastPage(); if (bt().lost) break; }
       if (e.t === 'drain') await healShow(e.n);
-      if (e.t === 'intent') { battleUI(); S.sfx(e.id === 'shell' ? 'shell' : 'roar'); FX.shake($('#stage'), 8); await banner(R.INTENTS[e.id].name, IN[e.id](), 1); }
+      if (e.t === 'intent') {
+        battleUI();
+        await UI.showEffect(() => {
+          intentFx(e.id);
+          float(esc(R.INTENTS[e.id].name)+'<small>'+IN[e.id]()+'</small>', 'banner combat-fx', null, null, 540);
+        });
+      }
     }
-    store(); battleUI();
-    if (bt().over) return victory();
+    delete B.pending;
+    battleUI();
+    if (bt().over) return victory(result);
     if (bt().lost) return defeat();
+    store();
+    if (p.mission) return;
     await beats();
     if (B.used >= B.plan) return lastCall();
     if (bt().vote) return vote();
@@ -492,12 +768,8 @@
     const ctx = { T, vol, hand, who: R.speaker(T) };
     while (await play(ctx) === 'again'); // 沒有隊伍代答或改變主意，就回到選牌
   }
-  /* 傷害怎麼來的：名稱換成圖示，牌名留著 */
-  const WHY = { '蓄力': 'bolt', '連闖': 'chain', '沒全對': 'no', '助攻': 'hand', '硬殼': 'shell', '再次上場': 'undo', '守勢': 'shield', '攻勢': 'atk', '破招': 'burst', '徒手': 'fist', '替身': 'swap' };
-  const whyHTML = a => a.map(s => { const [k, v] = s.split(' '); return WHY[k] ? N(WHY[k], v) : `<span class="n">${esc(k)}<b>${v || ''}</b></span>`; }).join('');
-
   async function play(x) {
-    const { T, hand, vol } = x, b = bt(), others = teams().filter(o => o.id !== T.id), share = n => n / (others.length || 1), ch = R.chargeOf(b, T), fin = R.finReady(b), meter = (f, S = share) => (ok, k) => fin ? (ok ? N('star', '×' + +R.finBoost(S(k)).toFixed(2)) + (k ? N('hand', k) : '') : X('star')) : `${N(ok ? 'ok' : 'no')}${N('atk', f(ok, 0), 'lo')}${S(k) ? N('hand', '×' + +(1 + R.CFG.assist * S(k)).toFixed(2)) : ''}<span class="eq">＝</span>${N('atk', f(ok, S(k)), 'sum')}`, aidOf = (list, add) => ({ list, add }), hits = (c, k, r) => R.damage(b, T, c, k || 1, r !== false, 0);
+    const { T, hand, vol } = x, b = bt(), others = teams().filter(o => o.id !== T.id), share = n => n / (others.length || 1), ch = R.chargeOf(b, T), fin = R.finReady(b), meter = (f, S = share) => (ok, k) => fin ? (ok ? N('star', '×' + +R.finBoost(S(k)).toFixed(2)) + (k ? N('hand', k) : '') : X('star')) : `${N(ok ? 'ok' : 'no')}${N('atk', f(ok, 0), 'lo')}${S(k) ? N('hand', '×' + +(1 + R.CFG.assist * S(k)).toFixed(2)) : ''}<span class="eq">＝</span>${N('atk', f(ok, S(k)), 'sum')}`, hits = (c, k, r) => R.damage(b, T, c, k || 1, r !== false, 0);
     // 牌面直接寫這一隊現在會打出多少。最後一擊時牌只剩開招的作用
     const met = { relay: b.last === true, rescue: b.last === false, debut: !st(T).acts, chorus: b.spoke.length > 0, pierce: b.shell }, fx = c => R.CARDS[c.id].type === 'def' ? null : fin ? row(N('ok'), N('star')) : live(c.id, c.id === 'proxy' ? Math.round(hits(null) * 1.5) : hits(c), met[c.id]);
     const v = await ask(`<div class="panel"><h2>第 ${T.id} 隊上場</h2><p class="lead"><span class="tag" ${tip('代表', `${x.who.no} 號說答案`, 1)}>${N('talk', x.who.no + ' 號')}</span>${ch ? `<span ${tip('蓄力', '這一擊的加成', 1)}>${N('bolt', `+${Math.round(ch * 100)}%`)}</span>` : ''}</p>
@@ -505,34 +777,50 @@
       <div class="row center">${T.members.length > 1 ? `<button class="btn box small" data-v="who" ${tip('換人說', '換一位隊友當代表')}>${I('swap')}換人</button>` : ''}<button class="btn box small" data-v="bare" ${tip('徒手', '不用牌，傷害 ×0.8')}>${I('fist')}${fin ? '徒手' : hits(null)}</button><button class="btn box small" data-v="skip" ${st(T).skipped ? 'disabled' : ''} ${tip('先跳過', '每隊每堂一次，這題等一下再回來')}>${I('skip')}跳過</button><button class="btn box small" data-v="">取消</button></div></div>`, { esc: true, ready: m => { S.sfx('card'); digits(m, '.hand .card'); } });
     if (v === '') return;
     if (v === 'who') { x.who = T.members[(T.members.indexOf(x.who) + 1) % T.members.length]; return 'again'; }
-    if (v === 'skip') { snap(); const qi = nextQ(); R.freeSkip(b, T); B.requeue.push({ q: qi, at: b.q + 3 }); S.sfx('guard'); await banner('先跳過', N('undo'), 1); return finish(1, 0.5); }
+    if (v === 'skip') { snap(); const qi = nextQ(); R.freeSkip(b, T); B.requeue.push({ q: qi, at: b.q + 3 }); prepare(1, .5); S.sfx('guard'); await banner('先跳過', N('undo'), 1); return finish(); }
     const h = v === 'bare' ? null : hand[v], card = h && h.card, type = card ? R.CARDS[card.id].type : 'atk';
     if (type === 'def') {
-      snap(); const qi = nextQ(); R.skip(b, h, { l: cur.id, q: qi }); S.sfx('guard'); const [cx] = center(); pt.ring(cx, innerHeight * 0.75, 260, '#93c9e0');
-      await banner(R.CARDS[card.id].name, N('skip') + (b.mode ? N('shield', '+1') : '') + (card.id === 'cheer' ? N('bolt', '+2') : ''), 1); return finish(1, 1);
+      snap(); const qi = nextQ(); R.skip(b, h, { l: cur.id, q: qi }); prepare(1, 1);
+      await UI.showEffect(() => {
+        if (b.mode) UI.signal('ward','+1',b.block+1); else S.sfx('guard');
+        if (card.id === 'cheer') UI.signal('rally','+2',1,null,'bolt');
+        float(esc(R.CARDS[card.id].name)+'<small>'+N('skip')+'</small>', 'banner combat-fx', null, null, 540);
+      });
+      return finish();
     }
     if (type === 'sub') {
       if (!others.some(o => R.canHelp(b, o, T))) { toast('沒有隊伍可以代答了，換一張牌'); return 'again'; }
       const H = await pickTeam('哪一隊願意代答？', '', o => R.canHelp(b, o, T)); if (!H) return 'again';
       snap(); const rest = others.filter(o => o.id !== H.id), sub = (ok, s) => Math.round(R.damage(b, T, null, 1, ok, s) * 1.5), qi = nextQ(), a = await question(cur, qi, { who: `第 ${T.id} 隊＋第 ${H.id} 隊`, sub: N('talk', H.id + ' 隊'), clue: true, fog: b.fogLeft > 0, others: rest, power: meter(sub, k => k / (rest.length || 1)) }); record(qi, a.right); ward(a.ok.length + (a.right ? 2 : 0));
-      const full = R.assist(b, a.ok), aid = a.ok.length / (rest.length || 1), own = sub(a.right, 0), out = R.proxyHit(b, T, H, x.who, h, a.right, aid); B.stats.best = Math.max(B.stats.best, out.dmg && out.raw);
-      toast(whyHTML(out.why), 1); await strike(out.dmg && out.raw, a.right ? 1.5 : 0.4, '#93c9e0', aidOf(a.ok, out.raw - own)); await broke(out); await news(a.ok, full, out.tickets); return finish(1, 1, a.right && T, aid);
+      const full = R.assist(b, a.ok), aid = a.ok.length / (rest.length || 1);
+      const parts = attackParts(T, null, 1, a.right, a.ok, k => k / (rest.length || 1), true);
+      const out = R.proxyHit(b, T, H, x.who, h, a.right, aid), shot = attack(out.raw, out.dmg, parts, !a.right);
+      shot.shell = parts.some(p=>p.k==='shell'); shot.breaks = shot.shell && a.right;
+      B.stats.best = Math.max(B.stats.best, out.dmg && out.raw);
+      prepare(1, 1, a.right && T, aid, shot);
+      await strike(shot); await broke(out); await news(a.ok, full, out.tickets); return finish();
     }
     const bet = R.finReady(b) ? { chain: 1, pledge: false } : await chooseBet(h, hits); /* 只差武器時不押注，答對一題就揮 */ if (!bet) return 'again';
     snap(); let ok = true, n = 0; const helped = [], full = [];
     while (ok && n < bet.chain) { const qi = nextQ(), a = await question(cur, qi, { who: `第 ${T.id} 隊${card ? '・' + R.CARDS[card.id].name : ''}`, sub: bet.chain > 1 ? N('chain', `${n + 1}／${bet.chain}`) : N('talk', x.who.no + ' 號'), clue: rnd() < R.clueChance(b, T, card), fog: b.fogLeft > n, others, power: meter((ok, s) => R.damage(b, T, card, bet.chain, ok, s), k => share(helped.length + k) / (n + 1)) }); ok = a.right; record(qi, ok); ward(a.ok.length + (ok ? 1 : 0)); helped.push(...a.ok); full.push(...R.assist(b, a.ok)); n++; }
-    const aid = share(helped.length) / n, own = R.damage(b, T, card, bet.chain, ok, 0), out = R.resolve(b, T, x.who, h, bet.chain, ok, today(), bet.pledge, aid); B.stats.best = Math.max(B.stats.best, out.dmg && out.raw);
-    toast(whyHTML(out.why), 1); await strike(out.dmg && out.raw, (ok ? 0.8 + bet.chain * 0.35 : 0.3) + aid * 0.4, card && R.CARDS[card.id].rar === 'legend' ? '#f2c94c' : null, aidOf(helped, out.raw - own));
-    if (out.levelUp) { S.sfx('level'); toast(`${esc(h.seat.no)} 號　${R.CARDS[card.id].name}${N('up')}`, 1); await wait(1000); }
-    if (bet.pledge) { S.sfx(ok ? 'reveal' : 'shell', 'rare'); toast(ok ? `${esc(h.seat.no)} 號${N('ticket', '+1')}` : `${R.CARDS[card.id].name}${N('lock')}`, 1); await wait(1000); }
-    await broke(out); await news(helped, full, out.tickets - (out.won ? 1 : 0)); return finish(n, 1 + (n - 1) * R.CFG.chainTime, ok && T, aid);
+    const aid = share(helped.length) / n, parts = attackParts(T, card, bet.chain, ok, helped, k => share(k) / n);
+    const out = R.resolve(b, T, x.who, h, bet.chain, ok, today(), bet.pledge, aid);
+    const shot = attack(out.raw, out.dmg, parts, !ok);
+    shot.id = card?.id || 'strike';
+    shot.shell = parts.some(p=>p.k==='shell'); shot.breaks = shot.shell && ok;
+    B.stats.best = Math.max(B.stats.best, out.dmg && out.raw);
+    prepare(n, 1 + (n - 1) * R.CFG.chainTime, ok && T, aid, shot);
+    await strike(shot);
+    if (out.levelUp) { S.sfx('level'); toast(`${esc(h.seat.no)} 號　${R.CARDS[card.id].name}${N('up')}`, 1); }
+    if (bet.pledge) { S.sfx(ok ? 'reveal' : 'shell', 'rare'); toast(ok ? `${esc(h.seat.no)} 號${N('ticket', '+1')}` : `${R.CARDS[card.id].name}${N('lock')}`, 1); }
+    await broke(out); await news(helped, full, out.tickets - (out.won ? 1 : 0)); return finish();
   }
-  async function broke(o) { if (o.broke == null || bt().over) return; S.sfx(o.broke ? 'level' : 'shell'); battleUI(); toast(o.broke ? N('burst') + X('eat') : N('shield', '大家一起守'), 1); await wait(1100); }
+  async function broke(o) { if (o.broke == null || bt().over) return; S.sfx(o.broke ? 'level' : 'shell'); battleUI(); toast(o.broke ? N('burst') + X('eat') : N('shield', '大家一起守'), 1); }
   /* 把功勞說出來：誰助攻、誰得券。 */
   async function news(ok, full, tickets) {
     const u = [...new Map(ok.map(T => [T.id, T])).values()].sort((a, b) => a.id - b.id), say = [];
     if (u.length) say.push(N('hand', u.map(T => T.id).join('・')) + N('bolt', '+1')); if (full.length) say.push(N('all', full.map(T => T.id).join('・')) + N('ticket', '+1')); if (tickets > 0) say.push(N('ticket', `+1　${tickets} 人`));
-    if (say.length) { toast(say.join('　'), 1); await wait(1100); }
+    if (say.length) { toast(say.join('　'), 1); }
   }
   /* 押注：連闖幾題、要不要賭上這張牌。 */
   async function chooseBet(h, hits) {
@@ -560,9 +848,13 @@
     const all = teams(); if (!all.length) return toast('座位設定裡沒有人出席');
     snap(); const qi = nextQ(), { ok } = await question(cur, qi, { volley: true, who: '全班齊答', fog: bt().fogLeft > 0, others: all, power: (_, k) => R.finReady(bt()) ? (k * 2 >= all.length ? N('star', '×' + +R.finBoost(k / all.length).toFixed(2)) : X('star')) : N('hand', `${k}／${all.length}`) + '<span class="eq">＝</span>' + N('atk', R.volleyDmg(bt(), k, all.length), 'sum') });
     record(qi, ok.length * 2 >= all.length); ward(ok.length); const full = R.assist(bt(), ok);
-    const raw = R.volleyDmg(bt(), ok.length, all.length), d = R.volley(bt(), ok.length, all.length) && raw; B.stats.best = Math.max(B.stats.best, d);
-    if (d) { for (let i = 0; i < 6; i++) { const [x, y, w] = center(); setTimeout(() => pt.fly(innerWidth * (0.1 + 0.16 * i), innerHeight, x + (rnd() - 0.5) * w * 0.3, y, i % 2 ? '#f2c94c' : '#f7f7f2'), i * 60); } await wait(300); await strike(d, 0.6 + ok.length / all.length); } else if (ok.length) await strike(0);
-    await news(ok, full, 0); return finish(1, 1, ok.length * 2 >= all.length && R.callTeam(bt(), all, rnd), ok.length / all.length);
+    const parts = withTeams([{ k: 'all', label: '齊答', op: '+', n: 0 }], ok, k => R.volleyDmg(bt(), k, all.length));
+    const shell = bt().shell, raw = R.volleyDmg(bt(), ok.length, all.length), dmg = R.volley(bt(), ok.length, all.length);
+    const right = ok.length * 2 >= all.length, shot = attack(raw, dmg, parts, !right);
+    shot.id = 'chorus'; shot.shell = shell; shot.breaks = shell && ok.length>0;
+    B.stats.best = Math.max(B.stats.best, dmg && raw);
+    prepare(1, 1, right && R.callTeam(bt(), all, rnd), ok.length / all.length, shot);
+    await strike(shot); await news(ok, full, 0); return finish();
   }
 
   async function task() {
@@ -576,10 +868,16 @@
       on: (v, e) => { if (v === 'ok') return true; if (got) return false; got = cs[v.slice(1)]; e.classList.add('open'); S.sfx('card'); setTimeout(() => S.sfx(R.MISSION[got].good ? 'reveal' : 'roar', 'rare'), 350); setTimeout(() => { document.querySelectorAll('.flip').forEach(x => x.classList.add('open')); document.querySelectorAll('.flip').forEach(x => { if (x !== e) x.style.opacity = 0.35; }); if ($('#ok')) $('#ok').style.visibility = ''; }, 1100); return false; }
     });
     let who = null; if (got === 'card') who = await pickTeam('抽卡券給哪一隊？', '', () => true) || R.pick(teams(), rnd);
-    const n = R.applyMission(bt(), got, who);
+    const n = R.applyMission(bt(), got, who); store();
     if (who) toast(`${who.id} 隊${N('ticket', '+1')}`, 1);
-    if (got === 'strike') { await strike(n, 1.2); await finale(R.callTeam(bt(), teams(), rnd)); } if (n < 0) await healShow(-n);
+    if (got === 'strike') {
+      prepare(0, 0, R.callTeam(bt(), teams(), rnd), 0, { dmg: n }, true);
+      await strike(n); return finish();
+    }
+    if (n < 0) await healShow(-n);
     store(); battleUI();
+    if (got === 'crust' || got === 'mist') intentFx(got === 'crust' ? 'shell' : 'fog');
+    if (got === 'charge') UI.signal('rally','+2');
     if (bt().over) return victory();
     if (got === 'volley') return volley();
   }
@@ -633,12 +931,33 @@
     }
   }
   const gain = () => `<span ${tip('抽卡券', '出席的每個人一張，每課每天一次', 1)}>${N('all')}${N('ticket', '+1')}</span>`;
-  async function victory() {
+  async function victory({ skipped, raw, dmg } = {}) {
     // 先結算存檔再播動畫，中途關掉頁面也不會少算
     const k = K(), u = undo; payout(cur.id, B.day, present().map(s => s.no)); settle(cur.id, B, true); k.cleared[cur.id] = (k.cleared[cur.id] || 0) + 1; delete k.battles[cur.id]; undo = null; store();
-    S.music('off'); boss.rage = 0; say(cur.down); await wait(900); boss.goneTo = 1; S.sfx('roar'); const [x, y] = center();
-    for (let i = 0; i < 7; i++) setTimeout(() => { pt.burst(x + (rnd() - 0.5) * 260, y + (rnd() - 0.5) * 300, 70, { v: 300, g: -60, life: 1.8, cols: ['#f7f7f2', cur.tint] }); }, i * 220);
-    FX.shake($('#app'), 14); await wait(2400); S.sfx('win'); banner('討伐成功', cur.down); for (let i = 0; i < 6; i++) setTimeout(() => pt.burst(innerWidth * rnd(), innerHeight * 0.3 * rnd() + 80, 45, { kind: 'star', r: 4, v: 340, cols: ['#f2c94c', '#f0907a', '#93c9e0', '#a8d694'] }), i * 260); await wait(1700);
+    S.music('off'); boss.rage = 0; say(cur.down); boss.goneTo = 1; S.sfx('win');
+    if (!skipped) {
+      const [x, y, w] = center(), cols = [cur.tint, '#fffdf4', '#f2c94c'];
+      const score = document.createElement('div');
+      if (raw > dmg) {
+        score.className = 'finish-score';
+        score.innerHTML = `傷害 ${raw}　實扣 ${dmg}<b>超出 ${raw - dmg}</b>`;
+        $('#floats').append(score);
+      }
+      pt.finale(true);
+      await UI.timeline(1600, null, instant => {
+        score.remove();
+        pt.finale(false);
+        if (instant) pt.clear();
+        boss.gone = 1;
+      }, UI.calm ? [] : [
+        [400, () => {
+          pt.ring(x, y, w * .85, '#ffe9a6');
+          pt.burst(x, y, 88, { kind: 'shard', cols, r: 14, v: 920, g: 660, up: 140, life: 1.3 });
+        }],
+        [900, () => pt.burst(x, y, 72, { kind: 'star', cols, v: 560, g: -120, life: 1.1 })]
+      ]);
+    }
+    UI.gain('star', '討伐成功', 'gold');
     const sy = STORY[cur.key];
     if (sy && !told(cur.key + 'win')) {
       S.music('title'); const miss = ['m1', 'm2'].filter(x => !told(cur.key + x)).flatMap(x => sy[x]); // 打太快沒看到的回憶，在這裡補上
@@ -752,7 +1071,7 @@
   }
 
   /* 圖例：畫面上的圖示各是什麼 */
-  const legend = () => { const b = bt(), G = [['atk', '傷害', `答錯剩四成。牌上的數字還沒乘助攻${b.fin ? '，剩兩成血時停住' : ''}`], ['bolt', '蓄力', '下次上場的加成。比對手勢、任務都會增加'], ['hand', '助攻', '其他隊用手指比答案，每對一隊就更痛，全對就兩倍'], ['chain', '連闖', '先決定連對幾題，再看題目'], ['skip', '跳過', '這題等一下再回來'], ['swap', '替身', '請另一隊代答，功勞一起算'], ['eye', '線索', '刪去一個錯的選項'], ['ticket', '抽卡券', `答對三次、助攻滿 ${R.CFG.assistTicket} 次、賭贏、打完一場`], ['lock', '封印', '賭輸的牌，下一堂回來'],
+  const legend = () => { const b = bt(), G = [['bell', '共鬥鐘', '鐘紋每亮一格，阿籤就多留一句話'], ['rank', '天梯牌位', '本季每週最高分加總'], ['atk', '傷害', `答錯剩四成。牌上的數字還沒乘助攻${b.fin ? '，剩兩成血時停住' : ''}`], ['bolt', '蓄力', '下次上場的加成。比對手勢、任務都會增加'], ['hand', '助攻', '其他隊用手指比答案，每對一隊就更痛，全對就兩倍'], ['chain', '連闖', '先決定連對幾題，再看題目'], ['skip', '跳過', '這題等一下再回來'], ['swap', '替身', '請另一隊代答，功勞一起算'], ['eye', '線索', '刪去一個錯的選項'], ['ticket', '抽卡券', `答對三次、助攻滿 ${R.CFG.assistTicket} 次、賭贏、打完一場`], ['lock', '封印', '賭輸的牌，下一堂回來'],
     ...(b.mode ? [['page', '書頁', '全班的生命，吞光就輸'], ['eat', '大招', '倒數完會吞掉幾頁'], ['shield', '護頁', '比對手勢累積，滿了全擋'], ['burst', '破招', '指定的隊答對，取消大招']] : []), ['shell', '硬殼', R.INTENTS.shell.text], ['fog', '迷霧', R.INTENTS.fog.text], ['drain', '趁靜', R.INTENTS.drain.text], ['ink', '潑墨', R.INTENTS.ink.text], ...(b.fin ? [['star', '最後一擊', '剩兩成血時，答對就用武器收尾，越像打得越重']] : [])];
     return ask(`<div class="panel" style="--w:78em"><h2>圖例</h2><p class="lead">滑過去或長按圖示，也會出現說明</p><div class="icon-key">${G.map(g => `<div>${I(g[0])}<p><b>${g[1]}</b>${g[2].replace(/。$/, '')}</p></div>`).join('')}</div><div class="row center"><button class="btn box main" data-v="">${I('ok')}知道了</button></div></div>`, { esc: true }); };
 
@@ -763,13 +1082,22 @@
     if (v === 'how') return legend();
   }
 
+  let queued = null;
   /* ---------- 進入點 ---------- */
   const ACT = { hand: async () => { const H = hero(); if (H) return turn(H, false); const T = await pickTeam('哪一隊要上？', '', () => true); if (T) return turn(T, true); }, open: async () => { await openAll(); title(); }, call, volley, task, menu, story: journal, home: homework, group: groups, undo: doUndo, class: () => classForm(), deck, seat: seatAdmin, opt: options };
   $('#screen').addEventListener('click', async e => {
-    const b = e.target.closest('[data-a]'); if (!b || busy || b.disabled) return;
+    const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
+    if (busy) {
+      if (B?.pending && !bt().over && $('#floats .reckon') && ['hand', 'call', 'volley'].includes(b.dataset.a)) queued = b;
+      return;
+    }
     S.init(); S.setVol('music', save.music); S.setVol('sfx', save.sfx); S.sfx('tap'); if (!B) S.music('title');
     const a = b.dataset.a; if (a === 'undo') return doUndo();
-    busy = true; try { await (a === 'go' ? start(+b.dataset.i) : ACT[a]()); } catch (err) { console.error(err); shut(); toast('這一步出了問題，進度已保留，請再按一次'); if (B) battleUI(); } finally { busy = false; }
+    busy = true; try { await (a === 'go' ? start(+b.dataset.i) : ACT[a]()); } catch (err) { console.error(err); shut(); toast('這一步出了問題，進度已保留，請再按一次'); if (B) battleUI(); } finally {
+      busy = false;
+      const next = queued; queued = null;
+      if (next?.isConnected && !$('#modal').children.length && B && !bt().over && !bt().lost) next.click();
+    }
   });
   addEventListener('keydown', e => { if (e.key === 'Enter' && document.activeElement && document.activeElement.matches('.flip')) document.activeElement.click(); });
   title();

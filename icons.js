@@ -3,6 +3,8 @@
   'use strict';
   /* 24×24。前面加 * 的整塊塗滿，其餘是線條 */
   const P = {
+    rank: 'M12 2 21 7v10l-9 5-9-5V7zM7 12l5-4 5 4M7 16l5-4 5 4',
+    bell: 'M10 5V3h4v2M4 18c4-5 0-13 8-13s4 8 8 13H4M10 21h4M7 14h10',
     atk: 'M20 4 8.5 15.5M20 4l-1.2 5L11 17M20 4l-5 1.2L7 13M5 12.5 11.5 19M8 16l-4 4',
     shield: '*M12 2.5 20 5.5v5.7c0 5-3.4 8.7-8 10.3-4.6-1.6-8-5.3-8-10.3V5.5z',
     page: 'M6 3h8.5L19 7.5V21H6zM14 3v5h5M9 12.5h7M9 16.5h7',
@@ -104,6 +106,31 @@
   addEventListener('contextmenu', e => { if (at(e)) e.preventDefault(); });
   addEventListener('focusin', e => { const t = at(e); if (t && t.matches(':focus-visible')) show(t); });
   addEventListener('focusout', hide); addEventListener('keydown', hide);
+  addEventListener('click', e => {
+    const t = at(e);
+    if (t?.matches('.status,.buff,#p-st [data-tip]')) show(t);
+  });
 
-  window.Icons = { I, N, X, tip, row, live, CLASS, TOWER, MISSION, INTENT, names: Object.keys(P) };
+  const bell = open => `<span class="bell ${open ? 'free' : ''}" aria-hidden="true">${I('bell')}${open ? '' : '<i>封</i>'}</span>`;
+  /* 書桌小物：32×32 彩色小圖，不看字也認得出是什麼。鍵和 tower.js 的 RELICS 相同。 */
+  const THINGS = {
+    stone: '<rect x="3" y="7" width="26" height="20" rx="4" fill="#56616b"/><rect x="6" y="10" width="20" height="14" rx="3" fill="#8b98a3"/><ellipse cx="13" cy="17" rx="5.5" ry="4.8" fill="#14191d"/><path d="M10 15.5q2-2 4-1.5" stroke="#9fc4dd" stroke-width="1.3"/><path d="M19 20 26 4l4 2-7 15.5z" fill="#20262b" stroke="#e8c258" stroke-width="1"/>',
+    weight: '<path d="M6 2h20v28H6z" fill="#f5eedb"/><path d="M10 5v7M14 5v5M18 5v7M22 5v4M10 23v4M14 23v5M18 23v3M22 23v5" stroke="#4a4f52" stroke-width="1.8"/><path d="M1 15h30v7H1z" fill="#a8742a"/><path d="M1 13h30v6H1z" fill="#e0ad4c"/><path d="M2 14.300h28" stroke="#fff0b8" stroke-width="1.200"/><path d="M12.500 13c0-4 7-4 7 0z" fill="#f0c763"/>',
+    red: '<path d="M27.5 2.5 30 5 16.5 19 13 15.5z" fill="#c08a4a"/><path d="M27.5 2.5 13 15.5l1.6 1.6L28.7 3.7z" fill="#e5b878"/><path d="M13 15.5 16.5 19l-2 2-3.500-3.500z" fill="#f0d48a"/><path d="M11 17.500 14.500 21C13 25 8 26 4 28.500 6 24 7 19 11 17.500z" fill="#e2402f"/><path d="M4 28.500q6 2 12 .5" stroke="#e2402f" stroke-width="2.200"/>',
+    cover: '<path d="M8 3h18v24H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z" fill="#3f7f86"/><path d="M8 24h18v5H8a2.500 2.500 0 0 1 0-5z" fill="#f2ead6"/><path d="M8 26.500h17" stroke="#b7ab8e" stroke-width="1"/><path d="M8 3v21" stroke="#275459" stroke-width="2"/><path d="M26 3v6l-6-6zM26 24v-6l-6 6z" fill="#e6bd57"/><rect x="12" y="8" width="8" height="8" rx="1" fill="#f2ead6"/><path d="M14 11h4M14 13.500h4" stroke="#3f7f86" stroke-width="1.200"/>',
+    wick: '<path d="M16 2c4 5 5.500 7.500 5.500 10.500a5.500 5.500 0 0 1-11 0C10.500 9.500 12 7 16 2z" fill="#f59a2c"/><path d="M16 8c2 2.500 2.600 3.800 2.600 5.200a2.600 2.600 0 0 1-5.200 0C13.400 11.800 14 10.500 16 8z" fill="#fff0a8"/><path d="M16 14v7" stroke="#f7efe0" stroke-width="2"/><path d="M4 20h24c0 5-4 7-8 7h-8c-4 0-8-2-8-7z" fill="#b07a3a"/><ellipse cx="16" cy="20" rx="12" ry="2.600" fill="#e2b15e"/><path d="M11 27h10l2 3H9z" fill="#8a5c28"/>',
+    shell: '<path d="M16 28C6 24 2 16 4 10c2-1 3 0 4 1 0-4 2-6 4-6 1.500 0 2.500 1 4 2 1.500-1 2.500-2 4-2 2 0 4 2 4 6 1-1 2-2 4-1 2 6-2 14-12 18z" fill="#f3b9a4"/><path d="M16 26V8M14 25 9 11M18 25l5-14M12.500 24 5 13M19.500 24 27 13" stroke="#b9675a" stroke-width="1.300"/><path d="M11 26h10l-2 4h-6z" fill="#e08f7c"/>',
+    stamp: '<path d="M4 3h24v26H4z" fill="#f5eedb"/><path d="M4 3h24v26H4z" stroke="#101314" stroke-width="3" stroke-dasharray="0 4" stroke-linecap="round"/><rect x="8" y="7" width="16" height="18" fill="#4f8f9c"/><circle cx="19.500" cy="12" r="2.500" fill="#ffd873"/><path d="M8 25v-4l5-7 4 5 2.500-3L24 21v4z" fill="#23525c"/><path d="M17 27c3-4 8-6 13-5M18 30c3-4 7-5.500 12-5" stroke="#c5402f" stroke-width="1.400"/>',
+    cutout: '<path d="M3 3h20v20H3z" fill="#d93a2b"/><path d="M13 6l1.800 4.200L19 8.500l-1.700 4.200L21 14l-3.700 1.300L19 19.500l-4.200-1.700L13 21.500l-1.800-3.700L7 19.500l1.700-4.200L5 14l3.700-1.300L7 8.500l4.200 1.700z" fill="#ffe9d6"/><circle cx="13" cy="14" r="2" fill="#d93a2b"/><path d="M30 12 18.500 23M30 26l-12-5" stroke="#dfe6ea" stroke-width="2.400" stroke-linecap="round"/><circle cx="16.500" cy="25.500" r="3" stroke="#e8c258" stroke-width="2"/><circle cx="15.500" cy="19" r="3" stroke="#e8c258" stroke-width="2"/>'
+  };
+  /* 爬塔地圖：墨水筆畫的圖示，32×32 */
+  const INKED = {
+    fight: 'M5 5C11 10 18 17 23 22.500M5 5l2 5.500L20.500 24M5 5l5.500 1.500L24 20M19 26.500 26.500 19M23 23.500l4.500 4M27 5C21 10 14 17 9 22.500M27 5l-2 5.500L11.500 24M27 5l-5.500 1.500L8 20M13 26.500 5.500 19M9 23.500l-4.500 4',
+    elite: 'M9 11C4.500 11 3 7 4 2.500 6 6.500 9 7.500 12 7.500M23 11c4.500 0 6-4 5-8.500-2 4-5 5-8 5M16 7c-6 0-9.500 4-9.500 9 0 3 1.500 5.500 4 6.500V27h11v-4.500c2.500-1 4-3.500 4-6.500 0-5-3.500-9-9.500-9M13.700 27v-3M18.300 27v-3M16 18.500l-1.300 2.700h2.500zM12.300 13.500l2 3-3.300.7zM19.700 13.500l-2 3 3.300.7z',
+    rest: 'M16.500 3C17 9 23.500 11 23.500 17.500a7.500 7 0 0 1-15 0c0-3 2-4.500 3-6.500.7 2 1.500 2.700 2.700 2.800C14.700 10 14 7 16.500 3zM16 17c1 2 2.700 2.800 2.700 4.700a2.700 2.500 0 0 1-5.400 0C13.300 20 15 19 16 17M5 25.500l22 4M27 25l-22 4.500',
+    event: 'M9 5.500h15c3.500 0 3.500 4.500 0 4.500H9.500M9 5.500c-4 0-4 4.500 0 4.500l.3 14.500c0 4-5 3.500-4.500 0h15.500c-.5 4 4.500 4 4.200 0L24 10M9 28h14M13.500 15a3 2.800 0 1 1 4 2.700c-1 .4-1.300.9-1.300 1.800M16.200 22v.3'
+  };
+  const inked = k => `<svg class="inked" viewBox="0 0 32 32" aria-hidden="true"><path d="${INKED[k]}"/></svg>`;
+  const thing = k => `<svg class="thing" viewBox="0 0 32 32" fill="none" aria-hidden="true">${THINGS[k]}</svg>`;
+  window.Icons = { bell, inked, thing, things: Object.keys(THINGS), I, N, X, tip, row, live, CLASS, TOWER, MISSION, INTENT, names: Object.keys(P) };
 })();

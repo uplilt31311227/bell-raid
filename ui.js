@@ -12,12 +12,25 @@ window.UI = (function () {
 
   /* ---------- 共用畫面 ---------- */
   const boss = FX.Boss($('#boss')), pt = FX.Particles($('#fx'));
-  let last = performance.now();
-  (function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!$('#stage').classList.contains('off')) boss.draw(now / 1000, dt); pt.draw(dt, $('#modal').classList.contains('show')); requestAnimationFrame(loop); })(last);
+  let last = performance.now(), freezeTo = 0, slowTo = 0, sceneTime = 0;
+  (function loop(now) {
+    const speed = now < slowTo && !FX.calm() ? .22 : 1;
+    const dt = Math.min(.05, (now - last) / 1000) * speed;
+    sceneTime += (now - last) * speed / 1000; last = now;
+    if (now >= freezeTo && !$('#stage').classList.contains('off')) boss.draw(sceneTime, dt);
+    pt.draw(dt, $('#modal').classList.contains('show')); requestAnimationFrame(loop);
+  })(last);
 
   function toast(t, html) { const e = $('#toast'); html ? e.innerHTML = t : e.textContent = t; e.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('show'), 2600); }
   const float = (html, cls, x, y, ms) => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; if (x != null) { e.style.left = x + 'px'; e.style.top = y + 'px'; } $('#floats').append(e); setTimeout(() => e.remove(), ms || 1400); };
-  const banner = async (t, sub, html) => { float(esc(t) + (sub ? `<small>${html ? sub : esc(sub)}</small>` : ''), 'banner', null, null, 1750); await wait(1450); };
+  async function banner(t, sub, html, target) {
+    if (target) {
+      target.textContent = t + (sub ? ' · ' + sub : '');
+      target.classList.add('gold'); pulse(target, 1.16); return;
+    }
+    float(esc(t) + (sub ? `<small>${html ? sub : esc(sub)}</small>` : ''), 'banner', null, null, 1750);
+    await wait(1450);
+  }
 
   /* 對話框：按下有 data-v 的按鈕就回傳它的值。 */
   function ask(html, o) {
@@ -40,9 +53,8 @@ window.UI = (function () {
   /* 版面變動後，元素從原位滑到新位置。 */
   function glide(els, change) {
     const old = new Map([...els].map(e => [e, e.getBoundingClientRect()])); change();
-    old.forEach((a, e) => { const b = e.getBoundingClientRect(), x = a.left - b.left, y = a.top - b.top; if ((x || y) && e.animate && !calm) e.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.9,.3,1)' }); });
+    old.forEach((a, e) => { const b = e.getBoundingClientRect(), x = a.left - b.left, y = a.top - b.top; if ((x || y) && e.animate && !FX.calm()) e.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.2,.9,.3,1)' }); });
   }
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /* 先把圖解碼好，第一次發牌才不會頓一下。 */
   const warm = document.createElement('div'); warm.className = 'warm'; warm.innerHTML = Object.keys(ART).filter(k => !/^(bg?\d|[se]_)/.test(k)).map(k => `<i style="${cut(ART[k])}"></i>`).join('');
   setTimeout(() => document.body.append(warm), 400);
@@ -84,15 +96,475 @@ window.UI = (function () {
   }
   /* 打中魔王的演出 */
   const center = () => { const r = $('#boss').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.52, r.width]; };
-  async function blow(n, power, col, tint) {
-    const [x, y, w] = center(); S.sfx('card');
-    await new Promise(r => pt.fly(innerWidth / 2, innerHeight * 0.92, x, y, col || '#f7f7f2', r));
-    boss.hurt = Math.min(1, 0.45 + power * 0.3); S.sfx('hit', power); FX.shake($('#app'), 7 + power * 9);
-    const cuts = power > 1.4 ? 3 : 1;
-    for (let i = 0; i < cuts; i++) setTimeout(() => pt.slash(x + (rnd() - 0.5) * w * 0.15, y + (rnd() - 0.5) * w * 0.15, w * 0.95, -0.7 + i * 0.9 + rnd() * 0.3, i ? '#f2c94c' : '#fffdf4'), i * 85);
-    pt.burst(x, y, 50 + power * 50, { v: 480, cols: ['#f7f7f2', '#d8d4c8', tint] }); if (power > 1.4) pt.ring(x, y, w * 0.6, '#f2c94c');
-    float(n, 'dmg' + (power > 1.4 ? ' big' : ''), x + (rnd() - 0.5) * w * 0.2, y - w * 0.12);
+  // 單一時間軸。跳過時同步套用末幀，下一次點牌可以直接使用新手牌。
+  let active = null, degree = 0, lastHit = -Infinity, lastWide = -Infinity, lastWhite = -Infinity;
+  function skip() {
+    if (active) active(true);
+    if ($('#floats .combat-fx')) {
+      document.querySelectorAll('#floats .combat-fx').forEach(e => e.remove());
+      pt.clear();
+    }
+  }
+  // 畫完的 pointerup 會開啟評分，緊跟著的同一次 click 不能把它跳過。
+  let pressed;
+  addEventListener('pointerdown', () => { pressed = active; }, true);
+  addEventListener('click', e => {
+    if (e.detail && e.target.matches('.fin canvas') && pressed !== active) return;
+    skip();
+  }, true);
+  addEventListener('keydown', e => {
+    if (!active || e.repeat) return;
+    skip();
+    if (!/^[1-8]$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  FX.reduced.addEventListener('change', skip);
+  function timeline(ms, frame, finish, cues, keepNumbers = false) {
+    skip();
+    return new Promise(resolve => {
+      let raf; const timers = [];
+      const start = performance.now();
+      const end = skipped => {
+        cancelAnimationFrame(raf); timers.forEach(clearTimeout); active = null; freezeTo = 0;
+        if (skipped) slowTo = 0;
+        finish(skipped); resolve(skipped);
+      };
+      active = end;
+      const go = now => {
+        const elapsed = Math.max(0, now - start);
+        if (elapsed >= ms || FX.reduced.matches) return end(FX.reduced.matches);
+        frame(elapsed); raf = requestAnimationFrame(go);
+      };
+      if (!cues || (FX.reduced.matches && !keepNumbers)) return go(start);
+      // 結算只在指定時刻動作，低幀率時也會依序經過末項和扣血。
+      for (const [at, run] of cues) {
+        if (at === 0) run();
+        else timers.push(setTimeout(run, at));
+      }
+      timers.push(setTimeout(() => end(false), ms));
+    });
+  }
+  function intensity() {
+    return `<button class="pledge box" data-v="intensity" ${FX.reduced.matches ? 'disabled' : ''}><span>特效強度</span><b>${FX.calm() ? '柔和' : '完整'}</b></button>`;
+  }
+  function pulse(e, scale = 1.22, ms = 230) {
+    if (e && !FX.calm()) e.animate([{ transform: 'scale(1)' }, { transform: 'scale(' + scale + ')' }, { transform: 'scale(1)' }], ms);
+  }
+  function gain(k, text, cls = '') {
+    const old = $('#floats .gain.g-' + k); if (old) old.remove();
+    float(window.Icons.N(k, text), 'gain g-' + k + ' ' + cls, null, null, 820);
+  }
+  const point = e => {
+    const r = e.getBoundingClientRect();
+    return [r.left + r.width/2, r.top + r.height/2];
+  };
+  // 名字同時是音效鍵。負面效果朝下，敵人身上的狀態以魔王為落點。
+  const effects = {
+    ward: ['shield', '#85ecff', '#bk,.gbar'], plate: ['shell', '#ffba75', '#boss'],
+    rally: ['atk', '#ffd65e', '#hand,#p-tms'], draw: ['draw', '#94e1ff', '#hand .card:last-child'],
+    refill: ['ink', '#91bdff', '#ink'], insight: ['eye', '#fff596', '[data-state="clue"]'],
+    mend: ['heart', '#a6ffab', '#me,#p-pg'], relic: ['star', '#ffe184', '.relics'],
+    enrage: ['fire', '#ff977c', '#boss', true], slow: ['draw', '#c5a9ff', '#hand,#p-tms', true],
+    weaken: ['skull', '#c7a3ff', '#boss', true], drain: ['heart', '#ff99c8', '#boss', true]
+  };
+  function signal(name, text, strength = 1, target, symbol) {
+    const [icon, col, sel, down] = effects[name], foe = sel === '#boss';
+    const dest = target || $(sel);
+    const [tx, ty] = dest ? point(dest) : center();
+    const x = innerWidth/2, r = Math.min(innerWidth*.27,innerHeight*.144);
+    const base = Math.min(innerHeight*.58, ($('#me')?.getBoundingClientRect().top ?? innerHeight*.82) - r*1.13);
+    const quiz = target?.matches('.opt.cut');
+    const y = quiz ? Math.max(55,$('#modal .head').getBoundingClientRect().top-48) : foe ? ty : base;
+    const el = document.createElement('div');
+    el.className = 'combat-fx sig ' + name + (down ? ' down' : '');
+    el.style.setProperty('--tone', col);
+    el.style.top = y + 'px';
+    if (quiz) el.classList.add('cut-option');
+    el.innerHTML = Icons.N(symbol || icon, text);
+    $('#floats').append(el);
+    S.sfx(name, strength);
+    setTimeout(() => el.remove(), 540);
+    if (FX.calm()) return;
+    if (name === 'ward' || name === 'plate') {
+      pt.glyph(name, x, y, r, col, Math.min(4,strength));
+      pt.burst(x,y,16,{ kind:'star', col, life:.35, up:95, r:4 });
+    } else {
+      pt.stream(x,y,tx,ty,col,down);
+      if (down) pt.arc(x,y,r,{ life:.44, col, wide:5, flat:.44, vr:-6 });
+    }
+    if (dest && !foe && dest.id !== 'hand' && !quiz) pulse(dest,name === 'mend' ? 1.04 : 1.12,380);
+  }
+  function relic(k) {
+    const e = $('.f-top [data-r="'+k+'"]');
+    if (!e) return;
+    S.sfx('relic');
+    e.classList.add('active-relic');
+    setTimeout(() => e.classList.remove('active-relic'),540);
+    const [x,y] = point(e);
+    pt.burst(x,y,12,{ kind:'star', col:'#ffda66', v:160, g:120, life:.4, r:3 });
+  }
+  // 僅用在演完便換頁的地方。還可以出牌時，直接呼叫 signal，不等它。
+  function showEffect(start) {
+    return timeline(550,null,()=>{},[[0,start]],true);
+  }
+  // 只分配規則已扣掉、擋住的總量。致命傷溢出或護盾沒用完都不再結算。
+  function incoming({ m, dmg, blocked, hp: endHp, max, shield, raid, update, status, defeat }) {
+    const count = m.a ? m.x || 1 : 0, soft = FX.calm();
+    const gap = 355, start = 245, duration = count ? 970+(count-1)*gap : 560;
+    const root = document.createElement('div'), bar = $(raid ? '#p-w .pgs' : '#me .hpbar');
+    const x = innerWidth/2, y = Math.min(innerHeight*.52, bar.getBoundingClientRect().top*.81);
+    const r = Math.min(innerWidth*.28,innerHeight*.15);
+    root.className = 'counter';
+    root.style.top = y+'px';
+    const cues = [], anim = [];
+    let left = dmg, guard = blocked, shook = false;
+    const frame = (at, fn) => cues.push([at,fn]);
+    function number(kind,n,label,i) {
+      const el = document.createElement('b');
+      el.className = 'receipt '+kind; el.dataset.value = n;
+      el.style.setProperty('--offset', ((i-(count-1)/2)*Math.min(innerWidth*.25,r*1.12))+'px');
+      el.textContent = label;
+      root.append(el);
+      return el;
+    }
+    frame(0, () => {
+      $('#floats').append(root);
+      if (!count) return;
+      S.sfx('lunge');
+      if (!soft) anim.push($('#boss').animate([
+        {transform:'none'}, {transform:'translateY(-6%) scale(.84)',offset:.36},
+        {transform:'translateY(24%) scale(1.34)',offset:.68}, {transform:'none'}
+      ],360));
+    });
+    for (let i=0; i<count; i++) {
+      const stop = Math.min(m.a,guard), hit = Math.min(m.a-stop,left);
+      guard -= stop; left -= hit;
+      const at = start + i*gap, current = endHp+left, rest = shield-blocked+guard;
+      const weight = Math.min(1,hit/max*3.6);
+      if (stop || (!hit && raid)) frame(at, () => {
+        const kind = hit ? 'shatter' : 'deflect', col = '#9defff';
+        S.sfx(kind,i);
+        number('stopped',stop,stop ? '擋下 '+stop : m.cancel ? '破招' : '守住了',i);
+        update(current+hit,rest);
+        pt.glyph(kind,x,y,r,col,2,.32);
+        pt.burst(x,y,32,{kind:'shard',col,v:470,r:7,life:.32});
+        if (!soft && !hit) anim.push($('#boss').animate([{translate:'0 0'},{translate:'0 -12%'},{translate:'0 0'}],270));
+      });
+      if (!hit && (stop || raid)) continue;
+      frame(at+(stop ? 135 : 0), () => {
+        S.sfx('wound',i+weight);
+        if (current > 0 && current < max*.3 && current+hit >= max*.3) S.sfx('pulse');
+        update(current,rest);
+        const n = number('loss',hit,'−'+hit,i);
+        n.style.setProperty('--weight',.72+.37*weight);
+        root.classList.add('blood');
+        if (soft) return;
+        pt.glyph('wound',x+(i-(count-1)/2)*r*.65,y,r*(.86+weight*.53),'#ea957e',1,.4);
+        pt.burst(x,y,18+34*weight,{kind:'shard',r:6,v:390+200*weight,life:.35,cols:['#ffcd96','#eb876a','#3d1719']});
+        const distance = 6+weight*19;
+        anim.push($('#app').animate([{transform:'none'}, {transform:'translateY('+distance+'px)',offset:.14},
+          {transform:'translateY(-4px)',offset:.45}, {transform:'none'}],275), FX.shake(bar,distance*.55,305));
+        if (!shook && dmg/max >= .18 && navigator.vibrate && navigator.userActivation?.hasBeenActive) {
+          shook = true; navigator.vibrate(30);
+        }
+      });
+    }
+    if (shield > blocked && !raid) frame(count ? duration-305 : 0, () => {
+      S.sfx('dissolve'); pt.glyph('dissolve',x,y,r*.75,'#85ecff',1,.29);
+      update(endHp,0);
+    });
+    if (status) frame(count ? duration-550 : 0,status);
+    if (defeat) frame(duration-405, () => {
+      root.classList.add('fallen'); S.sfx('fallen');
+      const mark = document.createElement('div');
+      mark.className = 'last-heart';
+      mark.innerHTML = Icons.I('heart').repeat(2);
+      root.append(mark);
+      pt.burst(x,y+r*.62,28,{ kind:'shard',col:'#eb987a',r:6,v:230,g:680,life:.31 });
+      if (!soft) anim.push(bar.animate([{transform:'none'},{transform:'translateY(2em) rotate(6deg)',opacity:.1}],405));
+    });
+    return timeline(duration,null,skipped => {
+      if (skipped) { anim.forEach(a=>a?.cancel()); pt.clear(); }
+      root.remove(); update(endHp,raid ? shield-blocked : 0,true);
+    },cues,true);
   }
 
-  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, calm, sure, cardHTML, digits, scene, center, blow };
+  function prize(id) {
+    const card = R.CARDS[id], r = card.rar;
+    S.sfx('reveal', r);
+    if (r !== 'rare' && r !== 'legend') return;
+    gain('star', R.RAR[r] + '・' + card.name, 'prize ' + (r === 'legend' ? 'gold' : 'sky'));
+    pt.burst(innerWidth / 2, innerHeight * .36, r === 'legend' ? 80 : 35, { kind: 'star', cols: [r === 'legend' ? '#f2c94c' : '#93c9e0', '#fffdf4'] });
+  }
+  function heat(n) {
+    $('#stage').style.setProperty('--heat', Math.min(n, 5) * .13);
+  }
+  const levels = [
+    // 占最大生命、時間、字級（vh）、停格、震幅、粉筆屑
+    [0,   330,  6,  0,  0,  6],
+    [.08, 480,  9, 20,  2, 16],
+    [.18, 760, 12, 40,  5, 32],
+    [.32,1080, 16, 64,  9, 56],
+    [.55,1540, 20, 90, 14, 94]
+  ];
+  function tier(dmg, max, record) {
+    const base = levels.filter(([ratio]) => dmg / max >= ratio).length - 1;
+    return Math.min(4, base + (record && base > 0 ? 1 : 0));
+  }
+  const fmt = n => Number.isInteger(n) ? n : +n.toFixed(2);
+  function steps(parts) {
+    let value = 0;
+    return parts.map(p => {
+      value = p.value ?? (p.op === '+' ? value + p.n : value * p.n);
+      return { ...p, value };
+    });
+  }
+  function hp(bar, n, max, instant) {
+    if (!bar) return;
+    bar.style.setProperty('--h', n / max);
+    const b = bar.querySelector('b'); b.hp = n; b.run = null; b.textContent = n + '／' + max;
+    if (instant || FX.calm()) {
+      for (const a of bar.getAnimations({ subtree: true })) a.finish();
+    } else if (performance.now() - (bar.lastLight ?? -Infinity) >= 350) {
+      bar.lastLight = performance.now();
+      bar.querySelector('.now').animate([{ opacity: .12 }, { opacity: 1 }], 135);
+    }
+  }
+  // 每擊只讀一次位置。每張牌有自己的底數及護甲，剪紙和朱筆也走相同的結算。
+  function blow(shots) {
+    skip();
+    const list = Array.isArray(shots) ? shots : [shots];
+    const bar = $('#foe .hpbar') || $('.bossbar .hpbar'), soft = FX.calm();
+    const [x, y, w] = center(), top = Math.min(y, innerHeight * .43);
+    const rapid = performance.now() - lastHit < 850;
+    if (!rapid && performance.now() - lastHit > 2500) degree = 0;
+    lastHit = performance.now();
+    $('#floats .reckon')?.remove();
+    const root = document.createElement('div');
+    root.className = 'reckon';
+    root.style.setProperty('--cy', top + 'px');
+    root.innerHTML = '<div class="halo"></div><div class="sum-core"><div class="chalk-rays"></div><div class="sum-chips"></div><b class="amount"></b><div class="breakdown"></div><strong class="stamp">本趟最高</strong></div>';
+    $('#floats').append(root);
+    const q = s => root.querySelector(s), num = q('.amount'), core = q('.sum-core'), chips = q('.sum-chips'), detail = q('.breakdown');
+    const animations = [];
+    let total = 0, current = null;
+    const plan = list.map(o => {
+      const t = o.quiet ? 0 : tier(o.raw - (o.blocked || 0), o.max, o.record);
+      const ms = o.finale ? o.finale.land + 440 : levels[t][1] * (rapid && !o.kill ? .68 : 1);
+      const p = steps(o.parts), start = total;
+      total += ms;
+      const gap = o.finale ? 340 : ms * .53 / Math.max(1, p.length - 1);
+      return { o, t, p, ms, start, gap, hit: false };
+    });
+    function begin(a) {
+      const { o, t, ms } = a;
+      current = a;
+      root.dataset.tier = t; root.dataset.raw = o.raw;
+      const wide = !o.finale && t === 4 && performance.now() - lastWide >= 400;
+      if (wide) lastWide = performance.now();
+      root.classList.toggle('wide', wide);
+      root.classList.toggle('hot', o.heat >= 3);
+      root.classList.toggle('record', !!o.record);
+      root.classList.remove('landed');
+      const digits = Math.max(String(o.raw).length, ...a.p.map(p => String(fmt(p.value)).length));
+      root.style.setProperty('--size', Math.min(innerHeight * levels[t][2] / 100, innerWidth * 1.04 / Math.max(3, digits)) + 'px');
+      detail.replaceChildren(); chips.replaceChildren();
+      if (o.finale) {
+        root.style.removeProperty('--cy');
+        root.style.setProperty('--size', '10vh');
+        root.classList.add('finisher');
+        root.style.setProperty('--accent', o.finale.color);
+        pt.finale(true);
+        return;
+      }
+      if (!soft) {
+        const slow = o.kill ? .15 : .08;
+        core.animate([{ transform: 'translateY(5vh) scale(.68)', opacity: .2 },
+          { transform: 'translateY(2vh) scale(1)', opacity: 1, offset: .1 },
+          { transform: 'translateY(2vh) scale(1.06)', offset: .74 - slow - .09 },
+          { transform: 'translateY(5vh) scale(.76)', offset: .74 - slow },
+          { transform: 'translateY(-1vh) scale(1.12)', offset: .74 },
+          { transform: 'scale(1)', offset: .84 }, { transform: 'scale(.96)' }], ms);
+      }
+    }
+    function bump(a, i) {
+      const { p, gap } = a, step = p[i], mult = step.op === '×';
+      const el = document.createElement('span');
+      el.className = 'sum-chip' + (mult ? ' times' : '');
+      el.innerHTML = window.Icons.I(step.k) + esc(step.label) + (i ? ' <b>' + step.op + fmt(step.n) + '</b>' : '');
+      chips.append(el);
+      if (chips.children.length > 3) chips.firstChild.remove();
+      if (a.o.finale && !soft) {
+        el.animate([{ transform: 'translateX(' + (i % 2 ? 22 : -22) + 'vw) rotate(-14deg)', opacity: 0 },
+          { transform: 'translateY(var(--drop)) scale(.65)', offset: .6 },
+          { transform: 'none' }], { duration: 250, easing: 'linear' });
+      } else if (!soft && i) {
+        el.animate([{ transform: 'translateX(' + (i % 2 ? 12 : -12) + 'vw) rotate(-12deg) scale(.7)', opacity: .2 },
+          { transform: 'translateX(0)', opacity: 1 }], { duration: Math.min(100, gap * .48), easing: 'ease-out' });
+      }
+    }
+    function collide(a, i) {
+      const { p, t, gap } = a, step = p[i], mult = step.op === '×';
+      num.textContent = fmt(step.value);
+      S.sfx('step', { degree: degree++, tier: t, heavy: mult });
+      if (degree > 21) degree -= 5;
+      if (a.o.finale) {
+        const final = i === p.length - 1;
+        const size = Math.min(innerHeight * [.1, .15, .21, .4][i], innerWidth * 1.42 / Math.max(3, num.textContent.length));
+        root.style.setProperty('--size', size + 'px');
+        if (final) root.classList.add('slam', 'wide');
+        if (!soft) num.animate(final ? [
+          { transform: 'translateY(-40vh) scale(1.2)', opacity: .25 },
+          { transform: 'translateY(0) scale(1)', opacity: 1 }
+        ] : [{ transform: 'scale(1.16)' }, { transform: 'none' }],
+        { duration: final ? 240 : 170, easing: final ? 'ease-in' : 'ease-out' });
+        return;
+      }
+      if (soft) return;
+      const stop = mult && !a.o.quiet ? Math.min(60, gap * .5) : 0;
+      const scale = mult ? 1.26 : 1.12;
+      num.animate([{ transform: 'translateY(-.07em) scale(' + scale + ')' }, { transform: 'none' }],
+        { duration: Math.min(145, gap * .65), delay: stop, fill: 'backwards', easing: 'ease-out' });
+      if (i && !a.o.quiet) animations.push(FX.shake($('#boss'), mult ? 4 : 1.6, 90));
+      if (mult && !a.o.quiet) {
+        freezeTo = performance.now() + stop;
+        q('.chalk-rays').animate([{ opacity: .84, transform: 'scale(.65)' }, { opacity: 0, transform: 'scale(1.15)' }], 165);
+      }
+    }
+    function land(a, instant) {
+      const { o, t } = a, [, , , stop, power, dust] = levels[t];
+      a.hit = true;
+      hp(bar, o.hp, o.max, instant);
+      num.textContent = o.dmg;
+      root.dataset.dmg = o.dmg;
+      root.classList.add('landed');
+      const overflow = o.raw - (o.blocked || 0) - o.dmg;
+      root.dataset.overflow = overflow; root.dataset.blocked = o.blocked || 0;
+      detail.innerHTML = (o.blocked ? '<span class="peel">擋下 ' + o.blocked + '</span>' : '') +
+        (overflow ? '<span>' + (o.kill ? '超出 ' : '保留 ' ) + overflow + '</span>' : '') +
+        (o.kill ? '<span>擊倒</span>' : '');
+      if (o.kill) {
+        boss.goneTo = 1;
+        if (instant) boss.gone = 1;
+        else if (o.raid && !soft) slowTo = performance.now() + (o.finale ? 840 : 520);
+      }
+      if (instant) return;
+      S.sfx(o.dmg ? 'impact' : 'guard', t);
+      if (soft) return;
+      if (!o.finale && o.dmg && !o.quiet) {
+        if (performance.now()-lastWhite >= 350) {
+          lastWhite = performance.now(); boss.hurt = .44 + t * .14;
+        }
+        animations.push($('#boss').animate([{ transform:'none' },
+          { transform:'translateY(-8%) rotate(7deg) scale(.89)',offset:.26 }, { transform:'none' }],260));
+      }
+      freezeTo = performance.now() + stop;
+      if (power) animations.push(FX.shake($('#app'), power, 80 + t * 35));
+      if (t >= 2 && navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate([0, 0, 15, 25, 40][t]);
+      const color = o.heat >= 3 ? '#ffbd65' : t >= 2 ? '#f2c94c' : '#93c9e0';
+      pt.burst(x, y, dust + Math.min(5, o.heat || 0) * 2, { v: 170 + 105 * t, life: .17 + t * .085, cols: ['#fffdf4', color, o.tint || color] });
+      if (t >= 2) pt.ring(x, y, w * (.25 + t * .08), color);
+      if (t >= 3) pt.slash(x, y, w * .92, -.65);
+      const life = o.finale ? 440 : a.ms * .26;
+      for (const [i, digit] of [...String(o.raw)].entries()) {
+        const bit = document.createElement('i'); bit.textContent = digit; bit.className = 'crumb'; core.append(bit);
+        if (o.finale) {
+          const side = i % 2 ? -1 : 1;
+          bit.animate([{ opacity: .85, transform: `translateX(${side * 21}vmin)` },
+            { opacity: 0, transform: `translate(${side * (45 + 5 * i)}vmin,-12vh) rotate(${side * 60}deg) scale(.25)` }], life);
+          continue;
+        }
+        bit.animate([{ opacity: .8, transform: 'scale(1)' },
+          { opacity: 0, transform: 'translate(' + ((i % 2 ? -1 : 1) * (10 + i * 4)) + 'vw,-8vh) rotate(40deg) scale(.4)' }], life).onfinish = () => bit.remove();
+      }
+      if (o.blocked) q('.peel').animate([{ transform: 'translate(2em,-2em)' }, { transform: 'rotate(-6deg)' }], life);
+      if (overflow && o.kill && !o.finale) detail.children[o.blocked ? 1 : 0].animate([
+        { transform: 'translateY(1em) scale(.8)', opacity: .5 }, { transform: 'translateY(-.4em)' }], life);
+      if (o.record && !o.finale) q('.stamp').animate([{ transform: 'rotate(-9deg) scale(1.28)' }, { transform: 'rotate(-9deg)' }], life * .6);
+      if (o.kill) {
+        if (!o.raid) boss.gone = .22;
+        pt.burst(x, y, 46, { v: 280, g: 240, r: 6, kind: 'star', life: .6, cols: [color, '#fffdf4'] });
+      }
+    }
+    const cues = [];
+    for (const a of plan) {
+      const fin = a.o.finale;
+      cues.push([a.start, () => begin(a)]);
+      if (fin && !soft) {
+        let lastLight = -Infinity;
+        const climax = performance.now() + fin.beats.at(-1);
+        fin.schedule({ x, y, w, cue: (at, run) => cues.push([a.start + at, run]),
+          hit(strength, power) {
+            // 連斬每刀都有震感，但魔王泛白至少相隔 350 ms。
+            const now = performance.now();
+            if (now - lastLight >= 350 && (strength === 1 || now < climax - 350)) {
+              boss.hurt = strength; lastLight = now;
+            }
+            animations.push(FX.shake($('#app'), power));
+          },
+          flash(color, opacity) {
+            const el = document.createElement('div'); el.className = 'flash'; el.style.background = color;
+            root.prepend(el);
+            el.animate([{ opacity }, { opacity: 0 }], { duration: 420, easing: 'ease-out' });
+          }
+        });
+      }
+      a.p.forEach((_, i) => {
+        const at = a.start + (fin ? fin.beats[i] : i * a.gap);
+        const lead = fin ? 150 : i ? Math.min(100, a.gap * .48) : 0;
+        cues.push([at - lead, () => bump(a, i)], [at, () => collide(a, i)]);
+      });
+      const o = a.o;
+      if (!fin && !o.quiet) {
+        const id = o.id || 'strike';
+        cues.push([a.start + a.ms*.49, () => {
+          S.sfx(id, a.t);
+          if (!soft) pt.move(id,x,y,w,a.t);
+        }]);
+      }
+      if (o.blocked || o.shell) {
+        cues.push([a.start + a.ms*.52, () => {
+          S.sfx('clang');
+          pt.glyph('clang',x,y,w*.39,'#ffb254',2,.21);
+          pt.burst(x,y,36,{kind:'star',r:4,v:530,life:.23,cols:['#ff973e','#fff2a0']});
+        }]);
+        if (o.breaks) cues.push([a.start+a.ms*.63, () => {
+          S.sfx('fracture'); boss.shell = 0;
+          pt.glyph('fracture',x,y,w*.39,'#ffb254',2,.36);
+          pt.burst(x,y,36,{kind:'shard',r:9,v:470,col:'#ffc582',life:.41});
+        }]);
+      }
+      cues.push([a.start + (fin ? fin.land : a.ms * .74), () => { o.armor?.(); land(a, false); }]);
+    }
+    return timeline(total, null, instant => {
+      const a = plan.at(-1);
+      if (a.o.finale) { pt.finale(false); if (instant) pt.clear(); }
+      if (instant) {
+        pt.clear(); a.o.armor?.();
+        if (FX.reduced.matches && !a.o.finale) {
+          for (const {o,t} of plan) {
+            if (!o.quiet) S.sfx(o.id || 'strike',t);
+            if (o.blocked || o.shell) S.sfx('clang');
+            if (o.breaks) S.sfx('fracture');
+            S.sfx(o.dmg ? 'impact' : 'guard',t);
+          }
+        }
+        for (const anim of animations) anim?.cancel();
+        for (const anim of root.getAnimations({ subtree: true })) anim.cancel();
+        boss.hurt = 0;
+        if (current !== a) {
+          root.dataset.tier = a.t; root.dataset.raw = a.o.raw;
+          root.classList.toggle('record', !!a.o.record);
+        }
+        chips.textContent = a.p[0].label;
+      }
+      if (!a.hit || instant) land(a, true);
+      if (instant) {
+        root.classList.remove('wide');
+        setTimeout(() => root.remove(), 270);
+      }
+      else root.remove();
+    }, cues);
+  }
+
+  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, ask, glide, get calm() { return FX.calm(); }, intensity, pulse, gain, heat, prize, timeline, skip, tier, sure, cardHTML, digits, scene, center, blow, signal, showEffect, incoming, relic, hp };
 })();

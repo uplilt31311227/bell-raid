@@ -1,6 +1,17 @@
 /* 畫面特效：怪物 shader（手繪線條抖動、受擊、消散）與粉筆粒子。 */
 (function () {
   'use strict';
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let soft = false;
+  try { soft = localStorage.getItem('class-raid-soft') === '1'; } catch (_) {}
+  const calm = () => reduced.matches || soft;
+  function setSoft(v) {
+    soft = v;
+    document.documentElement.classList.toggle('soft', calm());
+    try { localStorage.setItem('class-raid-soft', soft ? '1' : '0'); } catch (_) {}
+  }
+  document.documentElement.classList.toggle('soft', calm());
+  reduced.addEventListener('change', () => document.documentElement.classList.toggle('soft', calm()));
   const VS = 'attribute vec2 p;varying vec2 u;void main(){u=p*.5+.5;u.y=1.-u.y;gl_Position=vec4(p,0.,1.);}';
   const FS = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -27,6 +38,9 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
     q.x+=sin(u.y*40.+t*60.)*hurt*.018;
     float d=n(u*7.+3.)*.6+n(u*26.)*.4;
     q+=vec2(d-.5,-gone*.5*d)*gone*.7;
+    // 散開的粉筆塊各自沿輪廓飛散，越靠外側飛得越遠。
+    vec2 cell=floor(u*11.);
+    q-=(u-.5+vec2(h(cell),h(cell+2.))*.25-.125)*gone*gone*.85;
     float inb=step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);
     float l=texture2D(tex,q).r*inb;
     float e=distance(u,vec2(.5));l*=smoothstep(.56,.44,e);
@@ -52,7 +66,8 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
   function Boss(canvas) {
     const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
     const S = { hurt: 0, gone: 0, rage: 0, shell: 0, tint: [1, 1, 1], ready: false, goneTo: 0, brink: 0, brinkTo: 0, kind: 0 };
-    let U = {}, img = null;
+    let U = {}, img = null, width = 0;
+    new ResizeObserver(([entry]) => { width = entry.contentRect.width; }).observe(canvas);
     if (gl) {
       const sh = (ty, s) => { const o = gl.createShader(ty); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
       const setup = () => {
@@ -71,8 +86,9 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
       canvas.addEventListener('webglcontextrestored', () => { setup(); if (img) upload(); });
       S.load = (src, tint, appear) => { S.ready = false; S.gone = appear ? 1 : 0; S.goneTo = 0; S.hurt = S.rage = S.brink = S.brinkTo = 0; S.tint = [1, 3, 5].map(i => parseInt(tint.substr(i, 2), 16) / 255); const im = new Image(); im.onload = () => { img = im; upload(); }; im.src = src; };
       S.draw = (t, dt) => {
-        S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * (S.goneTo < S.gone ? 2.4 : 1.1)); if (S.gone < 0.004 && !S.goneTo) S.gone = 0; S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2);
-        const px = Math.min(1000, Math.round(canvas.clientWidth * Math.min(2, devicePixelRatio || 1)));
+        if (calm()) { S.hurt = 0; S.gone = S.goneTo; t = 0; }
+        S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * (S.goneTo < S.gone ? 2.4 : 4.5)); if (S.gone < 0.004 && !S.goneTo) S.gone = 0; S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2);
+        const px = Math.min(1000, Math.round(width * Math.min(2, devicePixelRatio || 1)));
         if (canvas.width !== px && px) { canvas.width = canvas.height = px; gl.viewport(0, 0, px, px); }
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         if (!S.ready) return;
@@ -82,20 +98,27 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
     } else { // 沒有 WebGL 就直接貼圖
       const c = canvas.getContext('2d');
       S.load = (src, tint) => { img = new Image(); img.src = src; S.gone = S.goneTo = S.brink = S.brinkTo = 0; canvas.width = canvas.height = 700; };
-      S.draw = (t, dt) => { S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * 1.1); S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2); c.clearRect(0, 0, 700, 700); if (!img || !img.complete) return; c.globalAlpha = 1 - S.gone; c.globalCompositeOperation = 'source-over'; c.drawImage(img, S.hurt * 20 * Math.sin(t * 60), S.brink * 90, 700, 700 - S.brink * 90); };
+      S.draw = (t, dt) => { if (calm()) { S.hurt = 0; S.gone = S.goneTo; } S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * 4.5); S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2); c.clearRect(0, 0, 700, 700); if (!img || !img.complete) return; c.globalAlpha = 1 - S.gone; c.globalCompositeOperation = 'source-over'; c.drawImage(img, S.hurt * 20 * Math.sin(t * 60), S.brink * 90, 700, 700 - S.brink * 90); };
     }
     return S;
   }
 
   function Particles(canvas) {
     const c = canvas.getContext('2d'), P = []; let W = 0, H = 0, ambient = null, acc = 0;
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const pool = [];
+    let cap = 240;
     const size = () => { const r = Math.min(1.5, devicePixelRatio || 1); W = innerWidth; H = innerHeight; canvas.width = W * r; canvas.height = H * r; c.setTransform(r, 0, 0, r, 0, 0); };
     addEventListener('resize', size); size();
-    const add = o => { if (P.length < 900) P.push(Object.assign({ x: 0, y: 0, vx: 0, vy: 0, g: 0, r: 2, life: 1, max: 1, col: '#f1efe8', rot: 0, vr: 0, kind: 'dust', drag: 1 }, o)); };
+    const add = o => {
+      if (P.length >= cap || calm()) return;
+      P.push(Object.assign(pool.pop() || {}, { x: 0, y: 0, vx: 0, vy: 0, g: 0, r: 2, life: 1, max: 1,
+        col: '#f1efe8', rot: 0, vr: 0, kind: 'dust', drag: 1, sway: 0, pts: null, tx: null, ty: null }, o));
+    };
     function burst(x, y, n, o) {
-      o = o || {}; if (calm) n = Math.ceil(n / 4);
+      if (calm()) return 0;
+      o = o || {}; n = Math.max(0, Math.min(Math.ceil(n), cap - P.length));
       for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = (o.v || 380) * (0.2 + Math.random()); const l = (o.life || 0.9) * (0.5 + Math.random() * 0.8); add({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - (o.up || 0), g: o.g == null ? 500 : o.g, r: (o.r || 3.4) * (0.3 + Math.random()), life: l, max: l, col: o.cols ? o.cols[i % o.cols.length] : o.col || '#f1efe8', drag: 0.94, kind: o.kind || 'dust', rot: a, vr: (Math.random() - 0.5) * 8 }); }
+      return n;
     }
     /* 一道粉筆劃痕，由起點掃到終點。 */
     function slash(x, y, len, ang, col) { add({ kind: 'slash', x, y, r: len, rot: ang, col: col || '#fffdf4', life: 0.42, max: 0.42, seed: Math.random() * 99 }); }
@@ -107,8 +130,148 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
     const trail = (pts, n) => { c.beginPath(); for (let i = 0; i < n; i++) i ? c.lineTo(pts[i][0], pts[i][1]) : c.moveTo(pts[i][0], pts[i][1]); c.stroke(); };
     /* 飛向目標的光點（出牌打怪） */
     function fly(x0, y0, x1, y1, col, done) {
+      if (calm()) { if (done) done(); return; }
       const t0 = performance.now(), D = 380;
       (function go() { const k = Math.min(1, (performance.now() - t0) / D), e = k * k; const x = x0 + (x1 - x0) * e, y = y0 + (y1 - y0) * e - Math.sin(k * Math.PI) * 90; for (let i = 0; i < 5; i++) add({ x: x + Math.random() * 14 - 7, y: y + Math.random() * 14 - 7, vx: Math.random() * 60 - 30, vy: Math.random() * 60 - 30, r: 4 * (1 - k * 0.3), life: 0.4, max: 0.4, col }); if (k < 1) requestAnimationFrame(go); else done && done(); })();
+    }
+    // 招式沿用同一個粒子池，座標以命中點為原點，半徑約為魔王半身。
+    const hues = { strike: '#ffac55', pierce: '#98f9ff', relay: '#ff8670', rescue: '#82ffd3',
+      debut: '#ffe595', chain: '#c6a0ff', steady: '#93beec', chorus: '#86ffed',
+      dawn: '#ffd454', red: '#ff7256', cutout: '#ff96ae' };
+    function move(id, x, y, w, tier) {
+      const col = hues[id] || hues.strike, r = w * (.39 + .035 * tier);
+      const line = (dx, dy, length, angle) => slash(x + dx*r, y + dy*r, length*r, angle, col);
+      switch (id) {
+        case 'pierce':
+          line(0, 0, 3.4, -.42);
+          for (let i = -1; i <= 1; i++) arc(x+i*r*.7, y-i*r*.31, r*.54,
+            { col, life: .34, flat: .25, span: 6.3, wide: 4, vr: 0 });
+          break;
+        case 'relay':
+          for (let i = -1; i <= 1; i++) line(i*.47, -i*.18, 1.65, -1.02);
+          break;
+        case 'rescue': line(-.34, 0, 2.5, -.81); line(.34, 0, 2.5, .81); break;
+        case 'debut':
+          for (let i = -2; i <= 2; i++) {
+            const a = i * .52;
+            line(Math.sin(a)*.52, .38-Math.cos(a)*.52, 1.9, a-1.57);
+          }
+          break;
+        case 'chain':
+          for (let i = -2; i < 2; i++) bolt(x+i*r*.6, y+(i%2)*r*.48, x+(i+1)*r*.6, y+((i+1)%2)*r*.48, col, .4, 1.45);
+          break;
+        case 'steady':
+          line(0, .48, 2.65, 0);
+          arc(x, y+r*.4, r, { col, life: .42, span: 6.3, flat: .27, wide: 11 });
+          break;
+        case 'chorus':
+          for (const size of [.68, 1.12, 1.56]) {
+            add({ kind:'ring', x, y, r:size*r, col, life:.52, max:.72 });
+          }
+          break;
+        case 'dawn':
+          glyph('dawn',x,y,r,col,1,.56);
+          burst(x, y, 32, { kind: 'star', col, up: 290, g: 140, r: 5, life: .52 });
+          break;
+        case 'red':
+          path([[-.88,.1],[-.46,.52],[.21,-.24],[.97,-.79]].map(p=>p.map(v=>v*r)),
+            {x, y, col, wide: 14, grow: .34, life: .45});
+          break;
+        case 'cutout': line(0, 0, 2.3, .4); line(0, 0, 2.3, -.4); break;
+        default:
+          ring(x, y, r, col);
+          for (let i = 0; i < 10; i++) {
+            const a = i * .628;
+            path([[.34*r,0],[r*1.3,0]].map(([v])=>[Math.cos(a)*v,Math.sin(a)*v]),
+              { x, y, col, wide: 6, grow: .32, life: .32 });
+          }
+      }
+      burst(x, y, 10 + tier * 4, { kind: 'shard', col, r: 6, v: 440, life: .39 });
+    }
+    function glyph(kind, x, y, r, col, strength = 1, life = .5) {
+      add({ kind: 'glyph', glyph: kind, x, y, r, col, strength, life, max: life });
+    }
+    function drawGlyph(p, k) {
+      const u = 1-k, r = p.r, split = ['shatter','fracture','dissolve'].includes(p.glyph);
+      c.save(); c.translate(p.x, p.y); c.scale(r, r);
+      c.lineJoin = 'round';
+      if (p.glyph === 'dawn') {
+        // 上方的光束逐層落至撞擊點，中央留暗，讓傷害數字保有對比。
+        c.globalAlpha = Math.min(1, k*2.6);
+        c.scale(1,Math.min(1,u*5));
+        const light = c.createLinearGradient(0,-1.85,0,1.25);
+        for (const [at,color] of [[0,'#ffd45400'],[.23,'#fff9cd'],[.49,'#ffbf3077'],[.6,'#ffbf3022'],[.83,'#fff4be'],[1,'#ffd45400']]) light.addColorStop(at,color);
+        c.fillStyle=light;
+        for (const side of [-1,1]) {
+          c.save(); c.scale(side,1);
+          for (let j=0;j<8;j++) {
+            c.globalAlpha = Math.min(1,k*2.3)*(j%2 ? .39 : .93);
+            c.fillRect(.06*j,-1.85+j*.069,j === 0 ? .064 : .011+.023*(j%3),3.1-j*.081);
+          }
+          c.restore();
+        }
+      } else if (p.glyph === 'wound') {
+        c.rotate(-.61);
+        for (let i = -1; i <= 1; i++) {
+          c.save(); c.translate(i*.29, .09*i); c.scale(1, Math.min(1,u*6)*(1-.14*Math.abs(i)));
+          c.beginPath(); c.moveTo(.22,-1.28); c.quadraticCurveTo(-.13,-.27,-.06,1.23);
+          c.lineTo(-.18,.36); c.lineTo(-.14,.04); c.lineTo(-.22,.13); c.closePath();
+          c.globalAlpha = Math.min(1, k*2.7);
+          c.lineWidth = .09; c.strokeStyle = '#220e14'; c.stroke();
+          c.fillStyle = '#d45a46'; c.fill(); c.lineWidth = .017; c.strokeStyle = '#ffdfbc'; c.stroke();
+          c.restore();
+        }
+      } else {
+        // 六面盾片向心合攏，破盾時沿原路飛散。掃光只在盾面內。
+        const dist = split ? u*u : Math.max(0,1-u*3.6)**2;
+        const alpha = Math.min(1,k*3);
+        const shine = c.createLinearGradient(-1,-1,1,1), mid = .06+.88*Math.min(1,u*1.5);
+        shine.addColorStop(0,p.col); shine.addColorStop(mid-.05,p.col);
+        shine.addColorStop(mid,'#ffffff'); shine.addColorStop(mid+.05,p.col); shine.addColorStop(1,p.col);
+        for (let j=0; j<6; j++) {
+          c.save(); c.rotate(j*Math.PI/3); c.translate(dist*.74,0);
+          c.rotate(split ? dist*.68 : 0);
+          c.beginPath(); c.moveTo(0,0); c.lineTo(.866,-.5); c.lineTo(.866,.5); c.closePath();
+          c.globalAlpha = alpha*(.17+.06*p.strength+.07*(j%2));
+          c.fillStyle = p.col; c.fill();
+          c.globalAlpha = alpha*.55; c.lineWidth = .012; c.stroke();
+          c.beginPath(); c.moveTo(.866,-.5); c.lineTo(.866,.5);
+          c.lineWidth = .031+.026*p.strength; c.globalAlpha = alpha; c.stroke();
+          c.lineWidth = .014; c.strokeStyle = '#fff'; c.stroke();
+          c.restore();
+        }
+        if (!split) {
+          c.beginPath();
+          for (let j=0; j<6; j++) c.lineTo(.78*Math.sin(j*1.0472),.78*Math.cos(j*1.0472));
+          c.closePath(); c.globalAlpha = alpha*(1-dist); c.strokeStyle = '#fff'; c.lineWidth = .01; c.stroke();
+          c.globalAlpha *= .44; c.fillStyle = shine; c.fill();
+        }
+      }
+      c.restore();
+    }
+    function stream(x, y, tx, ty, col, down) {
+      for (let i=0; i<16; i++) {
+        const life = .36 + i*.012;
+        add({ kind: 'stream', x, y, tx, ty, col, life, max: life, down, r: i%5 ? 2+i%3 : 9,
+          bend: (i%2 ? 1 : -1)*(28+Math.random()*55), side: (i%2 ? 1 : -1)*(18+i*3) });
+      }
+    }
+    function drawStream(p, k) {
+      const u = 1-k, m = u*u, d = p.down ? 1 : -1;
+      c.save(); c.translate(p.x+(p.tx-p.x)*m+p.side*k+Math.sin(u*3.14)*p.bend,
+        p.y+(p.ty-p.y)*m+d*(Math.sin(u*3.14)*84-40*k));
+      c.scale(p.r, p.r*d); c.globalAlpha = Math.min(1,k*4);
+      c.beginPath();
+      if (p.down) {
+        c.moveTo(0,-2.8); c.bezierCurveTo(3,2,-3,2,0,-2.8);
+        c.fillStyle = '#241c32'; c.fill(); c.lineWidth = .27; c.stroke();
+      } else if (p.r>6) {
+        c.moveTo(-1,0); c.lineTo(0,1); c.lineTo(1,0); c.lineWidth = .48; c.stroke();
+      } else {
+        c.moveTo(0,2); c.lineTo(.36,.3); c.lineTo(1.4,0); c.lineTo(.36,-.3);
+        c.lineTo(0,-2); c.lineTo(-.36,-.3); c.lineTo(-1.4,0); c.lineTo(-.36,.3); c.fill();
+      }
+      c.restore();
     }
     const AMB = {
       petal: () => ({ kind: 'petal', x: Math.random() * W * 1.2, y: -20, vx: -20 - Math.random() * 40, vy: 35 + Math.random() * 40, r: 5 + Math.random() * 6, life: 16, max: 16, col: '#f3c3c8', vr: Math.random() * 2 - 1, sway: 1 }),
@@ -119,16 +282,26 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
     function draw(dt, hush) {
       quiet = hush; // 題目或對話框開著時，環境粒子不蓋在字上
       if (dirty) c.clearRect(0, 0, W, H);
-      if (ambient && !calm && !quiet) { acc += dt; while (acc > 0.22) { acc -= 0.22; add(AMB[ambient]()); } }
+      if (ambient && !calm() && !quiet) { acc += dt; while (acc > 0.22) { acc -= 0.22; add(AMB[ambient]()); } }
       dirty = P.length > 0;
       for (let i = P.length - 1; i >= 0; i--) {
-        const p = P[i]; p.life -= dt; if (p.life <= 0 || p.y > H + 60) { P.splice(i, 1); continue; }
+        const p = P[i]; p.life -= dt;
+        if (p.life <= 0 || p.y > H + 60 || calm()) {
+          const tail = P.pop(); if (i < P.length) P[i] = tail;
+          pool.push(p); continue;
+        }
         const k = p.life / p.max; p.vy += p.g * dt; if (p.drag !== 1) { const d = Math.pow(p.drag, dt * 60); p.vx *= d; p.vy *= d; }
         p.x += (p.vx + (p.sway ? Math.sin(p.life * 1.4 + p.r) * 40 : 0)) * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
         c.fillStyle = c.strokeStyle = p.col;
         if (p.kind === 'dust') { c.globalAlpha = Math.min(1, k * 1.6) * 0.8 * Math.min(1, (p.max - p.life) * 8 + 0.2); c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.3); c.fill(); }
         else if (p.kind === 'petal') { if (quiet) continue; c.globalAlpha = Math.min(0.75, k * 6, (p.max - p.life)); c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.scale(1, 0.55 + 0.4 * Math.sin(p.life * 2 + p.r)); c.beginPath(); c.ellipse(0, 0, p.r, p.r * 0.62, 0, 0, 6.3); c.fill(); c.restore(); }
         else if (p.kind === 'star') { c.globalAlpha = Math.min(1, k * 2); c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillRect(-p.r * 1.6, -p.r * 0.25, p.r * 3.2, p.r * 0.5); c.fillRect(-p.r * 0.25, -p.r * 1.6, p.r * 0.5, p.r * 3.2); c.restore(); }
+        else if (p.kind === 'glyph') drawGlyph(p, k);
+        else if (p.kind === 'stream') drawStream(p, k);
+        else if (p.kind === 'shard') {
+          c.globalAlpha = Math.min(1, k * 2); c.save(); c.translate(p.x, p.y); c.rotate(p.rot);
+          c.beginPath(); c.moveTo(-p.r, -p.r * .45); c.lineTo(p.r, 0); c.lineTo(0, p.r); c.fill(); c.restore();
+        }
         else if (p.kind === 'ring') { c.globalAlpha = k * 0.8; c.lineWidth = 10 * k + 1; c.beginPath(); c.arc(p.x, p.y, p.r * (1 - k * k), 0, 6.3); c.stroke(); }
         else if (p.kind === 'bolt') { c.lineJoin = 'round'; for (const [a, l, s] of [[0.25, 16, p.col], [0.8, 6, p.col], [1, 2.4, '#fffdf4']]) { c.globalAlpha = Math.min(1, k * 2) * a; c.lineWidth = l * p.wide; c.strokeStyle = s; trail(p.pts, p.pts.length); } }
         else if (p.kind === 'arc') { c.save(); c.translate(p.x, p.y); c.scale(1, p.flat); c.rotate(p.rot); for (let j = 0; j < 3; j++) { c.globalAlpha = Math.min(1, k * 2.5, (p.max - p.life) * 8) * (0.9 - j * 0.28); c.lineWidth = Math.max(1, p.wide - j * 2.5); c.beginPath(); c.arc(0, 0, p.r + j * p.wide * 0.9, j * 0.35, p.span - j * 0.5); c.stroke(); } c.restore(); }
@@ -144,13 +317,16 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
       }
       c.globalAlpha = 1;
     }
-    return { draw, burst, slash, ring, fly, bolt, arc, path, setAmbient: k => { ambient = AMB[k] ? k : null; } };
+    function clear() { while (P.length) pool.push(P.pop()); }
+    // 大筆的墨滴、五角星、結算粉塵和擊倒碎片會同時存在。
+    return { draw, burst, slash, ring, fly, bolt, arc, path, clear, move, glyph, stream,
+      finale: on => { cap = on ? 800 : 240; }, setAmbient: k => { ambient = AMB[k] ? k : null; } };
   }
 
-  function shake(el, power) {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !el.animate) return;
+  function shake(el, power, duration = 380) {
+    if (calm() || !el.animate) return;
     const f = []; for (let i = 0; i < 9; i++) { const k = (1 - i / 8) * power; f.push({ transform: `translate(${(Math.random() * 2 - 1) * k}px,${(Math.random() * 2 - 1) * k}px) rotate(${(Math.random() * 2 - 1) * k * 0.03}deg)` }); }
-    f.push({ transform: 'none' }); el.animate(f, { duration: 380 });
+    f.push({ transform: 'none' }); return el.animate(f, { duration });
   }
-  window.FX = { Boss, Particles, shake };
+  window.FX = { Boss, Particles, shake, calm, setSoft, reduced };
 })();

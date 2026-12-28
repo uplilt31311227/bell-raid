@@ -5,13 +5,13 @@
   else root.Classroom = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const CLIENT_ID = ''; // 部署的人可以填自己的 OAuth 用戶端 ID；留空就由老師在畫面上貼
+  const CLIENT_ID = '528665445162-50iq9e7vl3rivg8lieo1pn9ep7ja9gun.apps.googleusercontent.com'; // 部署的人可以填自己的 OAuth 用戶端 ID；留空就由老師在畫面上貼
   const MAX_SEAT = 60, MAX_TEAM = 9;
   const SCOPES = ['courses', 'rosters'].map(x => `https://www.googleapis.com/auth/classroom.${x}.readonly`).join(' ');
   const goodId = s => /^[\w-]+\.apps\.googleusercontent\.com$/.test(s);
 
   /* ---------- 派作業 ---------- */
-  const homeURL = (base, code) => { const u = new URL('home.html', base); u.search = '?m=' + code; return u.href; };
+  const homeURL = (base, code) => { const u = new URL('index.html', base); u.search = '?m=' + code; return u.href; };
   const shareURL = o => 'https://classroom.google.com/share?' + new URLSearchParams({ url: o.url, title: o.title, body: o.body, itemtype: 'assignment' });
 
   /* ---------- 名單換成座號與隊伍 ---------- */
