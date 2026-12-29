@@ -18,7 +18,8 @@ window.UI = (function () {
     const dt = Math.min(.05, (now - last) / 1000) * speed;
     sceneTime += (now - last) * speed / 1000; last = now;
     if (now >= freezeTo && !$('#stage').classList.contains('off')) boss.draw(sceneTime, dt);
-    pt.draw(dt, $('#modal').classList.contains('show')); requestAnimationFrame(loop);
+    if (now >= freezeTo || !window.Strike?.holding) pt.draw(dt, $('#modal').classList.contains('show'));
+    requestAnimationFrame(loop);
   })(last);
 
   function toast(t, html) { const e = $('#toast'); html ? e.innerHTML = t : e.textContent = t; e.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => e.classList.remove('show'), 2600); }
@@ -49,8 +50,8 @@ window.UI = (function () {
   function ask(html, o) {
     o = o || {};
     return new Promise(res => {
-      clearTimeout(shut.h); const m = $('#modal'); m.innerHTML = html; m.classList.add('show'); m.scrollTop = 0; $('#stage').classList.add('back');
-      const done = v => { m.onclick = null; onkeydown = null; if (!o.keep) shut(); res(v); };
+      clearTimeout(shut.h); const m = $('#modal'); m.innerHTML = html; m.classList.add('show'); m.scrollTop = 0; $('#stage').classList.add('back'); window.Tunes?.hush(!!m.querySelector('.stem')); // 看題目時配樂減半
+      const done = v => { window.Tunes?.hush(false); m.onclick = null; onkeydown = null; if (!o.keep) shut(); res(v); };
       m.onclick = e => { const b = e.target.closest('[data-v]'); if (!b || b.disabled) return; S.sfx('tap'); if (o.on && o.on(b.dataset.v, b) === false) return; b.classList.add('chosen'); done(b.dataset.v); };
       onkeydown = e => { if (e.key === 'Escape' && o.esc) done(''); };
       if (o.ready) o.ready(m, done);
@@ -112,6 +113,7 @@ window.UI = (function () {
   // 單一時間軸。跳過時同步套用末幀，下一次點牌可以直接使用新手牌。
   let active = null, degree = 0, lastHit = -Infinity, lastWide = -Infinity, lastWhite = -Infinity;
   function skip() {
+    window.Strike?.clear();
     if (active) active(true);
     if ($('#floats .combat-fx')) {
       document.querySelectorAll('#floats .combat-fx').forEach(e => e.remove());
@@ -220,7 +222,7 @@ window.UI = (function () {
     return timeline(550,null,()=>{},[[0,start]],true);
   }
   // 只分配規則已扣掉、擋住的總量。致命傷溢出或護盾沒用完都不再結算。
-  function incoming({ m, dmg, blocked, hp: endHp, max, shield, raid, update, status, defeat }) {
+  function incoming({ m, dmg, blocked, hp: endHp, max, shield, raid, update, status, defeat, afterHit, saved = 0 }) {
     const count = m.a ? m.x || 1 : 0, soft = FX.calm();
     const gap = 355, start = 245, duration = count ? 970+(count-1)*gap : 560;
     const root = document.createElement('div'), bar = $(raid ? '#p-w .pgs' : '#me .hpbar');
@@ -241,6 +243,7 @@ window.UI = (function () {
     }
     frame(0, () => {
       $('#floats').append(root);
+      afterHit?.(0);
       if (!count) return;
       S.sfx('lunge');
       if (!soft) anim.push($('#boss').animate([
@@ -253,6 +256,7 @@ window.UI = (function () {
       guard -= stop; left -= hit;
       const at = start + i*gap, current = endHp+left, rest = shield-blocked+guard;
       const weight = Math.min(1,hit/max*3.6);
+      if (afterHit) frame(at + (stop && hit ? 155 : 25), () => afterHit(i + 1));
       if (stop || (!hit && raid)) frame(at, () => {
         const kind = hit ? 'shatter' : 'deflect', col = '#9defff';
         S.sfx(kind,i);
@@ -281,9 +285,9 @@ window.UI = (function () {
         }
       });
     }
-    if (shield > blocked && !raid) frame(count ? duration-305 : 0, () => {
+    if (shield > blocked + saved && !raid) frame(count ? duration-305 : 0, () => {
       S.sfx('dissolve'); pt.glyph('dissolve',x,y,r*.75,'#85ecff',1,.29);
-      update(endHp,0);
+      update(endHp,saved);
     });
     if (status) frame(count ? duration-550 : 0,status);
     if (defeat) frame(duration-405, () => {
@@ -297,12 +301,13 @@ window.UI = (function () {
     });
     return timeline(duration,null,skipped => {
       if (skipped) { anim.forEach(a=>a?.cancel()); pt.clear(); }
-      root.remove(); update(endHp,raid ? shield-blocked : 0,true);
+      root.remove(); update(endHp,raid ? shield-blocked : saved,true);
     },cues,true);
   }
 
   function prize(id) {
-    const card = R.CARDS[id], r = card.rar;
+    const tower = document.body.classList.contains('home') && window.Tower;
+    const card = (tower || R).CARDS[id], r = tower ? ['', 'common', 'rare', 'legend'][tower.RARITY[id]] : card.rar;
     S.sfx('reveal', r);
     if (r !== 'rare' && r !== 'legend') return;
     gain('star', R.RAR[r] + '・' + card.name, 'prize ' + (r === 'legend' ? 'gold' : 'sky'));
@@ -362,14 +367,21 @@ window.UI = (function () {
     let total = 0, current = null;
     const plan = list.map(o => {
       const t = o.quiet ? 0 : tier(o.raw - (o.blocked || 0), o.max, o.record);
-      const ms = o.finale ? o.finale.land + 440 : levels[t][1] * (rapid && !o.kill ? .68 : 1);
+      const ms = o.finale ? o.finale.land + 440 : o.after && list.length > 2 ? Math.min(420, 1500 / list.length) : levels[t][1] * (rapid && !o.kill ? .68 : 1);
       const p = steps(o.parts), start = total;
       total += ms;
       const gap = o.finale ? 340 : ms * .53 / Math.max(1, p.length - 1);
-      return { o, t, p, ms, start, gap, hit: false };
+      const strike = !soft && !o.finale && o.dmg && window.Strike && Strike.of(o) !== 'now' ? window.Strike : null;
+      return { o, t, p, ms, start, gap, hit: false, strike };
     });
     function begin(a) {
       const { o, t, ms } = a;
+      if (current?.strike && !a.strike) {
+        current.strike.clear();
+        q('.halo').hidden = false;
+        root.style.setProperty('--cy', top + 'px');
+        num.style.webkitTextStroke = num.style.paintOrder = '';
+      }
       current = a;
       root.dataset.tier = t; root.dataset.raw = o.raw;
       const wide = !o.finale && t === 4 && performance.now() - lastWide >= 400;
@@ -380,6 +392,7 @@ window.UI = (function () {
       root.classList.remove('landed');
       const digits = Math.max(String(o.raw).length, ...a.p.map(p => String(fmt(p.value)).length));
       root.style.setProperty('--size', Math.min(innerHeight * levels[t][2] / 100, innerWidth * 1.04 / Math.max(3, digits)) + 'px');
+      if (a.strike) a.strike.prepare(a, root, x, y, w, pt.hues);
       detail.replaceChildren(); chips.replaceChildren();
       if (o.finale) {
         root.style.removeProperty('--cy');
@@ -456,13 +469,21 @@ window.UI = (function () {
         (overflow ? '<span>' + (o.kill ? '超出 ' : '保留 ' ) + overflow + '</span>' : '') +
         (o.kill ? '<span>擊倒</span>' : '');
       if (o.kill) {
-        boss.goneTo = 1;
+        boss.goneTo = 1; window.Tunes?.fall(o.raid);
         if (instant) boss.gone = 1;
         else if (o.raid && !soft) slowTo = performance.now() + (o.finale ? 840 : 520);
       }
+      if (!instant) o.after?.forEach(o.effect);
       if (instant) return;
-      S.sfx(o.dmg ? 'impact' : 'guard', t);
+      if (a.strike && S.hit) S.hit(Strike.of(o), t, o);
+      else S.sfx(o.dmg ? 'impact' : 'guard', t);
       if (soft) return;
+      if (t >= 2 && navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate([0, 0, 15, 25, 40][t]);
+      if (a.strike) {
+        animations.forEach(anim => anim?.cancel());
+        freezeTo = a.strike.land(boss, sceneTime);
+        return;
+      }
       if (!o.finale && o.dmg && !o.quiet) {
         if (performance.now()-lastWhite >= 350) {
           lastWhite = performance.now(); boss.hurt = .44 + t * .14;
@@ -472,7 +493,6 @@ window.UI = (function () {
       }
       freezeTo = performance.now() + stop;
       if (power) animations.push(FX.shake($('#app'), power, 80 + t * 35));
-      if (t >= 2 && navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate([0, 0, 15, 25, 40][t]);
       const color = o.heat >= 3 ? '#ffbd65' : t >= 2 ? '#f2c94c' : '#93c9e0';
       pt.burst(x, y, dust + Math.min(5, o.heat || 0) * 2, { v: 170 + 105 * t, life: .17 + t * .085, cols: ['#fffdf4', color, o.tint || color] });
       if (t >= 2) pt.ring(x, y, w * (.25 + t * .08), color);
@@ -531,7 +551,8 @@ window.UI = (function () {
         const id = o.id || 'strike';
         cues.push([a.start + a.ms*.49, () => {
           S.sfx(id, a.t);
-          if (!soft) pt.move(id,x,y,w,a.t);
+          if (a.strike) a.strike.move();
+          else if (!soft) pt.move(id,x,y,w,a.t);
         }]);
       }
       if (o.blocked || o.shell) {
@@ -553,6 +574,8 @@ window.UI = (function () {
       if (a.o.finale) { pt.finale(false); if (instant) pt.clear(); }
       if (instant) {
         pt.clear(); a.o.armor?.();
+        // 被略過的攻擊仍要套用反震等後續狀態。
+        for (const step of plan) if (!step.hit) step.o.after?.forEach(step.o.effect);
         if (FX.reduced.matches && !a.o.finale) {
           for (const {o,t} of plan) {
             if (!o.quiet) S.sfx(o.id || 'strike',t);

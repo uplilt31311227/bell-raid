@@ -60,6 +60,22 @@
   };
   const RAR = { start: '起始', common: '普通', rare: '稀有', legend: '傳說' };
 
+  // 只供回報碼與亮招查詢。不可列舉，課堂牌池與原牌序仍由 Object.keys(CARDS) 取得。
+  const HOME = {
+    string: ['串珠', 'atk', 'common'], clasp: ['扣環', 'def', 'common'],
+    pour: ['傾珠', 'atk', 'rare'], pearl: ['明珠', 'def', 'legend'],
+    stack: ['疊石', 'def', 'common'], echo: ['回音壁', 'def', 'common'],
+    crumble: ['崩石', 'atk', 'rare'], bedrock: ['磐根', 'def', 'legend'],
+    dab: ['點染', 'def', 'common'], seep: ['滲透', 'atk', 'common'],
+    splash: ['潑墨', 'def', 'rare'], blot: ['化開', 'atk', 'legend'],
+    jot: ['短札', 'atk', 'common'], rush: ['急就', 'atk', 'common'],
+    flow: ['行雲', 'def', 'rare'], gale: ['狂草', 'atk', 'legend']
+  };
+  for (const [id, [name, type, rar]] of Object.entries(HOME)) {
+    Object.defineProperty(CARDS, id, { value: { name, type, rar, home: true, text: '亮招時合擊加一成五。完整規則視為直擊。' } });
+  }
+  const ORDER = [...Object.keys(CARDS), ...Object.keys(HOME)];
+
   const INTENTS = {
     fog:   { name: '迷霧', text: '接下來三題，作答時間縮短。' },
     shell: { name: '硬殼', text: '傷害減四成，直到有人答對。' },
@@ -76,7 +92,8 @@
   }
 
   let uid = 0;
-  const newCard = id => ({ uid: Date.now().toString(36) + '-' + (uid++).toString(36) + Math.random().toString(36).slice(2, 6), id, lv: 1, days: [], state: 'ok' });
+  const classId = id => Object.hasOwn(CARDS, id) && !CARDS[id].home ? id : 'strike';
+  const newCard = id => ({ uid: Date.now().toString(36) + '-' + (uid++).toString(36) + Math.random().toString(36).slice(2, 6), id: classId(id), lv: 1, days: [], state: 'ok' });
   // state：ok 可用；owed 等補答；used 本堂用過；sealed 賭輸，封印到下一堂
 
   /* 起始牌組 8 張：攻擊 5（其中 2 張隨機，所以每個人不同）、護盾 2、替身 1。 */
@@ -408,7 +425,7 @@
     return 0;
   }
 
-  return { parts, finParts, lineOf, finReady, finHit, finBoost, volleyDmg, MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
+  return { ORDER, parts, finParts, lineOf, finReady, finHit, finBoost, volleyDmg, MODES, parOf, noteGest, guard, guardOf, setStance, tryBreak, threat, devour, stand, canPay, clawBack, CFG, CARDS, RAR, INTENTS, MISSION, shuffle, pick, newCard, newSeat, startSession, newBattle, usable, teamOf, teamFor, evenTeams, joinSeat, teamsOf, st, speaker,
     drawHand, clueChance, callTeam, chargeOf, accuracy, classAccuracy, classPower, ease, damage, assist, resolve, freeSkip, skip, payDebt,
-    proxyHit, canHelp, volley, endTurn, gacha, sacrifice, missionCards, applyMission, hit, heal, lampSteps, claimHome };
+    proxyHit, canHelp, volley, endTurn, gacha, sacrifice, missionCards, applyMission, hit, heal, lampSteps, claimHome, classId };
 });

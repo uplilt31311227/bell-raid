@@ -1,7 +1,7 @@
 /* 配樂與音效：全部即時合成，沒有外部音檔。 */
 (function () {
   'use strict';
-  let ac, master, out, musicBus, sfxBus, reverb, timer = null, step = 0, nextT = 0, mode = 'off', heat = 0, motif = [];
+  let ac, master, out, sfxBus, reverb;
   const vol = { music: 0.5, sfx: 0.8 };
   const cache = {};
   const SCALE = [0, 3, 5, 7, 10]; // 小調五聲
@@ -18,9 +18,10 @@
     ac = prepared || build();
     if (prepared) {
       prepared = null;
-      musicBus.gain.value = vol.music; sfxBus.gain.value = vol.sfx;
+      sfxBus.gain.value = vol.sfx;
       if (ac.state === 'suspended') ac.resume();
     }
+    loadHits(); window.Tunes?.start(ac, master, sting);
   }
   function build() {
     const C = window.AudioContext || window.webkitAudioContext;
@@ -33,13 +34,12 @@
     const ceiling = ac.createWaveShaper();
     ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => Math.max(-.94, Math.min(.94, i / 1024 - 1)));
     master.connect(comp).connect(ceiling).connect(ac.destination); out = ceiling;
-    musicBus = ac.createGain(); musicBus.gain.value = vol.music; musicBus.connect(master);
     sfxBus = ac.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
     const len = ac.sampleRate * 2.2, ir = ac.createBuffer(2, len, ac.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
     reverb = ac.createConvolver(); reverb.buffer = ir;
     const wet = ac.createGain(); wet.gain.value = 0.32; reverb.connect(wet).connect(master);
-    musicBus.connect(reverb); sfxBus.connect(reverb);
+    sfxBus.connect(reverb);
     const nb = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), nd = nb.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
     cache.noise = nb;
@@ -77,31 +77,12 @@
   const pluck = (f, t, v, bus) => play(pluckBuf(f), t, v, bus || sfxBus);
   const drum = (t, v, bus, f) => { tone('sine', f || 130, 42, t, 0.45, v, bus); noise(t, 0.06, v * 0.5, 'lowpass', 900, 200, 1, bus); };
 
-  function newMotif() { let d = 5 + Math.floor(Math.random() * 3); motif = Array.from({ length: 16 }, (_, i) => { if (i % 2 && Math.random() < 0.55) return null; if (i && Math.random() < 0.25) return null; d += Math.floor(Math.random() * 5) - 2; d = Math.max(3, Math.min(12, d)); return d; }); }
-  function tick() {
-    if (!ac) return;
-    // 分頁被放到背景再回來時，從現在接著播，不要補播一大串
-    if (nextT < ac.currentTime - 0.2) nextT = ac.currentTime + 0.05;
-    while (nextT < ac.currentTime + 0.15) {
-      const s = step % 16, bar = Math.floor(step / 16), bpm = mode === 'battle' ? 88 + heat * 26 : 66, st = 60 / bpm / 4;
-      if (s === 0 && bar % 4 === 0) newMotif();
-      const root = [110, 110, 87.31, 98][Math.floor(bar / 2) % 4];
-      if (s === 0) { tone('triangle', root / 2, root / 2, nextT, st * 15, 0.16, musicBus); tone('sine', root * 1.5, root * 1.5, nextT, st * 15, 0.035, musicBus); }
-      if (motif[s] != null && (mode === 'battle' || s % 4 === 0 || Math.random() < 0.3)) pluck(note(motif[s]), nextT + Math.random() * 0.012, 0.15 + (s % 4 ? 0 : 0.07), musicBus);
-      if (mode === 'battle') {
-        if (s === 0 || s === 6 || (s === 10 && heat > 0.3)) drum(nextT, 0.4 + heat * 0.15, musicBus);
-        if (s % 4 === 2 && heat > 0.25) noise(nextT, 0.04, 0.05 + heat * 0.05, 'highpass', 6000, 6000, 1, musicBus);
-        if (heat > 0.6 && s % 2 === 0) pluck(root * (s % 4 ? 1 : 2) / 2, nextT, 0.16, musicBus);
-        if (heat > 0.6 && (s === 13 || s === 15)) drum(nextT, 0.25, musicBus, 210);
-      }
-      nextT += st; step++;
-    }
-  }
-  function music(m, h) {
-    if (h != null) heat = Math.max(0, Math.min(1, h));
-    if (!ac || m === mode) return;
-    mode = m; clearInterval(timer); timer = null;
-    if (m !== 'off') { step = 0; nextT = ac.currentTime + 0.1; timer = setInterval(tick, 40); }
+  /* 配樂在 music.js。勝負曲靜音或載入失敗時，退回合成的短音。 */
+  const sting = name => { if (name === 'win') sfx('win'); if (name === 'lose') sfx('retreat'); };
+  function music(name, then) {
+    if (!window.Tunes) return sting(name);
+    if (vol.music <= 0 && name !== Tunes.scene) sting(name);
+    Tunes.play(name, then);
   }
 
   /* 體感武器的提示音。六把音色不同，規則相同：ready「可以揮」往上揚，close「收招」往下落，最後一聲悶響 */
@@ -222,7 +203,7 @@
   };
   for (const name of Object.keys(combat)) FX[name] = (t, strength) => battleSound(name, t, strength);
   function sfx(name, arg) { if (!ac || !FX[name] || vol.sfx <= 0) return; try { FX[name](ac.currentTime + 0.005, arg); } catch (e) { console.warn('sfx', name, e); } }
-  function setVol(k, v) { vol[k] = v; if (ac) (k === 'music' ? musicBus : sfxBus).gain.setTargetAtTime(v, ac.currentTime, 0.05); }
+  function setVol(k, v) { vol[k] = v; if (k === 'music') window.Tunes?.setVol(v); else if (ac) sfxBus.gain.setTargetAtTime(v, ac.currentTime, 0.05); }
   /* 魔王登場的配音（CUTIN_SOUND，實錄素材混成一條）。已經混好，繞過壓縮器；播放時配樂讓開。回傳停止函式。 */
   const clips = {};
   function load(key) {
@@ -235,9 +216,23 @@
       if (!buf || dead) return; const t = ac.currentTime, late = t - t0;
       src = ac.createBufferSource(); g = ac.createGain(); src.buffer = buf; g.gain.value = vol.sfx * gain; src.connect(g).connect(out);
       src.start(t, from + late); const end = t + buf.duration - from - late;
-      musicBus.gain.setTargetAtTime(vol.music * .2, t, .05); musicBus.gain.setTargetAtTime(vol.music, end - .7, .3);
+      window.Tunes?.duck(.2, end - t - .7);
     });
-    return () => { if (dead) return; dead = true; if (!src) return; const t = ac.currentTime; g.gain.setTargetAtTime(0, t, .05); src.stop(t + .4); musicBus.gain.cancelScheduledValues(t); musicBus.gain.setTargetAtTime(vol.music, t, .15); };
+    return () => { if (dead) return; dead = true; if (!src) return; const t = ac.currentTime; g.gain.setTargetAtTime(0, t, .05); src.stop(t + .4); window.Tunes?.undock(); };
   }
-  window.Sound = { prepare, load, clip, init, sfx, music, setVol, vol, names: Object.keys(FX), combat: Object.keys(combat) };
+  /* 打擊聲（STRIKE_SOUND，實錄素材）。風格 a／b／c × 0–4 級，開聲時先解碼，命中當下零延遲；還沒解好就用合成音。 */
+  const hits = {};
+  function loadHits() {
+    const c = ac || prepared; if (!window.STRIKE_SOUND || !c) return;
+    for (const k in STRIKE_SOUND) hits[k] ||= (async () => { const b = atob(STRIKE_SOUND[k].split(',')[1]), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); const buf = await c.decodeAudioData(u.buffer); hits[k].buf = buf; })().catch(e => console.warn('hit', k, e));
+  }
+  let lastHit = 0;
+  function hit(style, tier, o = {}) {
+    if (!ac || vol.sfx <= 0) return; loadHits();
+    const buf = hits[style + tier]?.buf; if (style === 'now' || !buf || !o.dmg) return sfx(o.dmg === 0 ? 'guard' : 'impact', tier);
+    const t = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain();
+    s.buffer = buf; s.playbackRate.value = .96 + Math.random() * .08; // 每下音高略不同，連打才不像機關槍
+    g.gain.value = vol.sfx * (t - lastHit < .3 ? .75 : 1); lastHit = t; s.connect(g).connect(out); s.start(t); if (tier >= 3) window.Tunes?.duck(.6, .25); // 重擊時配樂讓一下
+  }
+  window.Sound = { prepare, load, clip, loadHits, hit, init, sfx, music, setVol, vol, names: Object.keys(FX), combat: Object.keys(combat) };
 })();

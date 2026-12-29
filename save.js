@@ -24,11 +24,14 @@
     const c = H.col;
     c.got ||= {}; c.deck ??= null; c.deckAt ??= 0; c.order ||= {}; c.loss ||= {};
     H.ladder.weeks ||= {};
+    H.ladder.tries ||= {};
+    H.relics ||= [];
     return H;
   }
   function owned(H) {
     const out = {};
     for (const id of START.concat(Object.values(ensure(H).col.got))) {
+      if (!has(T.CARDS, id)) continue;
       const x = out[id] ||= { n: 0, up: 0 };
       if (x.n < 2 || !has(T.RARITY, id)) x.n++;
       else x.up = 1;
@@ -52,7 +55,8 @@
       let x = r();
       if (i === 2 && pity && out.every(id => T.RARITY[id] === 1)) x = 0.7 + x * 0.3;
       const rarity = x < 0.7 ? 1 : x < 0.95 ? 2 : 3;
-      const id = T.pick(pool.filter(k => T.RARITY[k] === rarity), r);
+      const matches = pool.filter(k => T.RARITY[k] === rarity);
+      const id = T.pick(matches.length ? matches : pool, r);
       out.push(id); pool.splice(pool.indexOf(id), 1);
     }
     return out;
@@ -79,6 +83,31 @@
     if (!msg) { H.col.deck = ids.slice(); H.col.deckAt = now; }
     return msg;
   }
+  const catalog = keys => [...new Set(keys)].sort();
+  function discover(H, run) {
+    const owned = ensure(H).relics, added = (run.found || run.relics).filter(k => has(T.RELICS, k) && !owned.includes(k));
+    H.relics = catalog(owned.concat(added));
+    return added;
+  }
+  // 個人演出只在本機記一次。圖鑑和天梯另由 pack 同步。
+  function milestones(H, run, b) {
+    const p = H.towerStats ||= { hit: 0, schools: [], retry: {} };
+    const out = { relics: discover(H, run) };
+    if (run.bestHit > p.hit) out.hit = p.hit = run.bestHit;
+    if (b?.over === 'win' && run.floor === 7) {
+      delete p.retry[run.lesson];
+      if (run.school && !p.schools.includes(run.school)) {
+        p.schools.push(run.school); out.school = run.school;
+      }
+    }
+    if (b?.over === 'lose') {
+      if (run.lastMiss != null) p.retry[run.lesson] = run.lastMiss;
+      const phase = run.v && T.FOES[b.foe].second && !b.phase && b.hp > 0;
+      out.near = phase ? { target: 'phase', need: b.hp - Math.floor((b.max - 1) / 2) } :
+        { target: b.hp ? 'win' : 'survive', need: b.hp || 1 };
+    }
+    return out;
+  }
   function pack(H) {
     const { mem, days, best, lost, bring, daily, col, ladder } = ensure(H);
     // 畫面仍直接改 lost。每次打包只在數字改變時增加版本，歸零也算一次。
@@ -88,10 +117,12 @@
     }
     for (const k of Object.keys(col.got)) col.order[k] ??= 0;
     const { got, deck, deckAt, order, loss, seeds } = col;
-    return copy({ v: 1, mem, days, best, lost, bring, daily, col: { got, deck, deckAt, order, loss, seeds }, ladder: { weeks: ladder.weeks } });
+    return copy({ v: 1, mem, days, best, lost, bring, daily, col: { got, deck, deckAt, order, loss, seeds }, relics: H.relics.length ? catalog(H.relics) : undefined,
+      ladder: { weeks: ladder.weeks, tries: Object.keys(ladder.tries).length ? ladder.tries : undefined } });
   }
   function unpack(H, data) {
     const { mem, days, best, lost, bring, daily, col, ladder } = copy(data);
+    H.relics = data.relics?.slice() || [];
     return Object.assign(H, { mem, days, best, lost, bring, daily, col, ladder });
   }
   // 固定欄位順序，避免同一份資料因 JSON 鍵順序而改變勝負。
@@ -114,27 +145,36 @@
     const w = Math.max(a.w, b.w);
     return m.w === w ? m : { ...m, atW: m.w, w };
   }
-  const progress = d => d.tasks.reduce((n, t) => n + t.n, 0);
   function dailyOf(a, b) {
-    // 單調欄位獨立取大，避免影響第三份進度的比較。
-    const core = ({ notes, read, hues, hue, hueAt, ...rest }) => rest;
-    const d = choose(core(a), core(b), a.day - b.day || (a.t || 0) - (b.t || 0) ||
-      a.swap - b.swap || Number(a.done) - Number(b.done) || progress(a) - progress(b));
+    // 各自決勝。合過的進度不能再拿來決定另一欄的勝負。
+    const head = ({ day, need, t, row }) => ({ day, need, t, row });
+    // 未達標的連對次數和該組學習任務的時間一起選取。
+    const study = x => x.tasks[1]?.id || '';
+    const order = a.day - b.day || a.tasks.length - b.tasks.length || a.swap - b.swap ||
+      (study(a) === study(b) ? 0 : study(a) < study(b) ? 1 : -1);
+    const d = choose(head(a), head(b), order || (a.t || 0) - (b.t || 0) || a.row - b.row);
     const color = ({ hue, hueAt }) => ({ hue, hueAt });
     const h = choose(color(a), color(b), (a.hueAt || 0) - (b.hueAt || 0));
+    const w = a.week > b.week ? a : b;
+    const today = a.day > b.day ? a : b;
+    d.swap = today.swap; d.done = today.done; d.tasks = today.tasks;
     if (a.day === b.day) {
-      d.swap = Math.max(a.swap, b.swap);
-      d.done = a.done || b.done;
-      // 沒換過任務的裝置即使稍後才答題，也不能把任務換回去。
-      const tasks = a.swap === b.swap ? d.tasks : (a.swap ? a : b).tasks;
-      d.tasks = tasks.map((task, i) => {
+      d.swap = a.tasks.length === b.tasks.length ? Math.max(a.swap, b.swap) : (a.tasks.length ? a : b).swap; d.done = a.done || b.done;
+      // 換過任務者優先。燈不會換，完成的連對不會倒退。
+      const longer = a.tasks.length > b.tasks.length ? a : b;
+      d.tasks = longer.tasks.map((task, i) => {
         const x = a.tasks[i], y = b.tasks[i];
-        if (x.id !== y.id || (task.id === 'row' && !D.full(x) && !D.full(y))) return task;
-        return { ...task, n: Math.max(x.n, y.n) };
+        if (!x || !y) return task;
+        if (i && a.swap !== b.swap) return a.swap ? x : y;
+        if (x.id !== y.id) return x.id < y.id ? x : y;
+        if (x.id === 'row' && !D.full(x) && !D.full(y)) {
+          return choose(x, y, (a.t || 0) - (b.t || 0) || a.row - b.row);
+        }
+        return { id: x.id, n: Math.max(x.n, y.n) };
       });
     }
-    if (a.week === b.week) d.days = Math.max(a.days, b.days);
-    return { ...d, ...h, last: Math.max(a.last, b.last), paid: Math.max(a.paid, b.paid),
+    return { ...d, ...h, week: w.week, days: a.week === b.week ? Math.max(a.days, b.days) : w.days,
+      last: Math.max(a.last, b.last), paid: Math.max(a.paid, b.paid),
       notes: Math.max(a.notes, b.notes), read: Math.max(a.read, b.read), hues: Math.max(a.hues, b.hues) };
   }
   function weekOf({ by: x, ...a }, { by: y, ...b }) {
@@ -150,11 +190,13 @@
     const loss = union(x.loss, y.loss, (u, v) => choose(u, v, u.rev - v.rev || v.n - u.n));
     const lost = Object.fromEntries(Object.keys(loss).map(k => [k, loss[k].n]));
     const weeks = union(a.ladder.weeks, b.ladder.weeks, weekOf);
+    const tries = a.ladder.tries || b.ladder.tries ? union(a.ladder.tries || {}, b.ladder.tries || {}, Math.max) : undefined;
+    const relics = a.relics || b.relics ? catalog([...(a.relics || []), ...(b.relics || [])]) : undefined;
     const seeds = x.seeds || y.seeds ? union(x.seeds || {}, y.seeds || {}, (u, v) => u < v ? u : v) : undefined;
     return copy({ v: 1, mem: union(a.mem, b.mem, (u, v) => union(u, v, memory)),
       days: union(a.days, b.days, Math.max), best: union(a.best, b.best, Math.max), lost,
       bring: union(a.bring, b.bring, (u, v) => u < v ? u : v), daily: dailyOf(a.daily, b.daily),
-      col: { got, deck, deckAt, order, loss, seeds }, ladder: { weeks } });
+      col: { got, deck, deckAt, order, loss, seeds }, relics, ladder: { weeks, tries } });
   }
   const int = (x, max = 1e9, min = 0) => Number.isSafeInteger(x) && x >= min && x <= max;
   const time = x => int(x, 864e13);
@@ -164,8 +206,8 @@
   const list = (x, n, ok) => Array.isArray(x) && x.length === n && Object.keys(x).length === n &&
     Array.from(x).every(ok);
   const card = id => typeof id === 'string' && has(T.RARITY, id);
-  const question = m => dict(m, (_, k) => ['b', 'w', 'd', 'hot', 't', 'atW'].includes(k)) &&
-    (!has(m, 't') || time(m.t)) && (!has(m, 'atW') || int(m.atW, m.w - 1)) &&
+  const question = m => dict(m, (_, k) => ['b', 'w', 'd', 'hot', 't', 'atW', 'wrongDay'].includes(k)) &&
+    (!has(m, 'wrongDay') || int(m.wrongDay)) && (!has(m, 't') || time(m.t)) && (!has(m, 'atW') || int(m.atW, m.w - 1)) &&
     int(m.b, 4) && int(m.w) && int(m.d) && (!has(m, 'hot') || typeof m.hot === 'boolean');
   function dailyOK(d) {
     const times = ['t', 'hueAt'].filter(k => has(d, k));
@@ -198,18 +240,24 @@
   }
   function valid(data) {
     try {
-      if (!shape(data, ['v', 'mem', 'days', 'best', 'lost', 'bring', 'daily', 'col', 'ladder']) || data.v !== 1) return null;
+      if (!shape(data, ['v', 'mem', 'days', 'best', 'lost', 'bring', 'daily', 'col', 'ladder', ...(has(data, 'relics') ? ['relics'] : [])]) || data.v !== 1) return null;
+      if (has(data, 'relics') && (!Array.isArray(data.relics) ||
+          !data.relics.every((k, i, a) => typeof k === 'string' && has(T.RELICS, k) && (!i || a[i - 1] < k)))) return null;
+      const week = k => String(+k) === k && int(+k, 1e7, -1e7);
+      const timed = x => has(x, 'pace') ? ['pace'] : [];
+      const scoreOK = x => (!has(x, 'pace') || int(x.pace, 2)) && int(x.lv, T.CFG.maxLv) &&
+        int(x.score, (1000 + 100 * x.lv) * [1, 2, 5][x.pace || 0]);
       if (!dict(data.mem, m => dict(m, question)) || !dict(data.days, n => int(n)) ||
           !dict(data.best, n => int(n, T.CFG.maxLv + 1)) || !dict(data.lost, n => int(n)) ||
           !dict(data.bring, id => card(id) && T.RARITY[id] < 3) || !dailyOK(data.daily) ||
-          !collectionOK(data.col, data.lost) || !shape(data.ladder, ['weeks'])) return null;
-      const ok = dict(data.ladder.weeks, (w, k) => String(+k) === k && int(+k, 1e7, -1e7) &&
-        shape(w, ['score', 'lv', 'floor', 'right', 'asked', 'at', ...(has(w, 'by') ? ['by'] : [])]) && int(w.lv, T.CFG.maxLv) &&
-        (!has(w, 'by') || dict(w.by, p => shape(p, ['score', 'lv']) && int(p.lv, T.CFG.maxLv) &&
-          int(p.score, Math.min(w.score, 1000 + 100 * p.lv)))) &&
-        int(w.score, 1000 + 100 * w.lv) && int(w.floor, 8) && int(w.asked) && int(w.right, w.asked) && time(w.at));
+          !collectionOK(data.col, data.lost) || !shape(data.ladder, ['weeks', ...(has(data.ladder, 'tries') ? ['tries'] : [])])) return null;
+      if (has(data.ladder, 'tries') && !dict(data.ladder.tries, (v, k) => week(k) && int(v))) return null;
+      const ok = dict(data.ladder.weeks, (w, k) => week(k) &&
+        shape(w, ['score', 'lv', 'floor', 'right', 'asked', 'at', ...timed(w), ...(has(w, 'by') ? ['by'] : [])]) && scoreOK(w) &&
+        (!has(w, 'by') || dict(w.by, p => shape(p, ['score', 'lv', ...timed(p)]) && scoreOK(p) && p.score <= w.score)) &&
+        int(w.floor, 8) && int(w.asked) && int(w.right, w.asked) && time(w.at));
       return ok ? copy(data) : null;
     } catch (_) { return null; }
   }
-  return { START, ensure, owned, claim, lampKey, clearKey, clears, seed, offer, deckOf, setDeck, pack, merge, unpack, valid };
+  return { START, ensure, discover, milestones, owned, claim, lampKey, clearKey, clears, seed, offer, deckOf, setDeck, pack, merge, unpack, valid };
 });

@@ -89,7 +89,7 @@
     for (let i = set.length - 1; i >= 0 && lack > 0 && pool.length; i--) if (!f(set[i]) && !keep.includes(set[i])) { set[i] = pool.shift(); lack--; }
     return set;
   }
-  /* 今天書桌上的小物：照日期輪，全班同一天都一樣。 */
+  /* 今天練習送的知識遺物，照日期輪，全班同一天都一樣。 */
   const giftOf = (day, keys) => keys[((day % keys.length) + keys.length) % keys.length];
   return { CFG, TASKS, HUES, NOTES, fresh, roll, canSwap, swap, hit, full, FITS, mix, giftOf, weekOf };
 });

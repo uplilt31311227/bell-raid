@@ -75,7 +75,7 @@
       if (m.exists() && m.data().score >= r.score) return { best: m.data().score, listed: k in e };
       let out = '', listed = true; const n = Object.keys(e).length;
       if (!(k in e) && n >= max) { const low = Object.keys(e).sort((x, y) => e[x] - e[y] || +y.slice(1) - +x.slice(1))[0]; if (n > max || e[low] >= r.score) listed = false; else { out = low; delete e[low]; } }
-      t.set(mine, { no: Cloud.seat, score: r.score, lv: r.lv, at: F.serverTimestamp(), out });
+      t.set(mine, { no: Cloud.seat, score: r.score, lv: r.lv, pace: r.pace || 0, at: F.serverTimestamp(), out });
       if (listed) { e[k] = r.score; t.set(top, { e }); } return { best: r.score, listed };
     });
   });
@@ -113,7 +113,7 @@
   /* p 可以有 lesson（本週課次，空字串是照輪流）、raid（鐘紋 0–5）、open（共鬥開放） */
   Cloud.setClass = guard(async (cid, p) => { await teacher(); await F.updateDoc(doc('classes', cid), Object.fromEntries(['lesson', 'raid', 'open'].filter(k => k in p).map(k => [k, p[k]]))); return data(doc('classes', cid)); });
   /* 老師看得到全班這一週的分數，含榜外；不要投影。 */
-  Cloud.scores = guard(async (cid, week) => { await teacher(); return (await F.getDocs(F.collection(db, 'classes', cid, 'weeks', String(week), 'scores'))).docs.map(d => ({ no: d.data().no, score: d.data().score, lv: d.data().lv })).sort((a, b) => a.no - b.no); });
+  Cloud.scores = guard(async (cid, week) => { await teacher(); return (await F.getDocs(F.collection(db, 'classes', cid, 'weeks', String(week), 'scores'))).docs.map(d => ({ no: d.data().no, score: d.data().score, lv: d.data().lv, pace: d.data().pace || 0 })).sort((a, b) => a.no - b.no); });
   /* 學年結束時刪掉整班：存檔（含已移出名單的人）、每週分數與榜單、名單，最後才刪班級。中途斷線可以再按一次。
      Firebase 的登入帳號不在這裡，要到主控台的 Authentication 刪。 */
   Cloud.wipeClass = guard(async cid => {

@@ -328,7 +328,7 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
     }
     function clear() { while (P.length) pool.push(P.pop()); }
     // 大筆的墨滴、五角星、結算粉塵和擊倒碎片會同時存在。
-    return { draw, burst, slash, ring, fly, bolt, arc, path, clear, move, glyph, stream,
+    return { draw, burst, slash, ring, fly, bolt, arc, path, clear, move, hues, glyph, stream,
       finale: on => { cap = on ? 800 : 240; }, setAmbient: k => { ambient = AMB[k] ? k : null; } };
   }
 

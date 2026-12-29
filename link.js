@@ -28,8 +28,8 @@
   const q = (a, i) => (a && a[i] != null ? a[i] + 1 : 0), un = (...a) => a.filter(Boolean).map(x => x - 1);
   const mission = m => pack('M', '', [[m.lesson, 5], [m.salt, 8], [q(m.miss, 0), 8], [q(m.miss, 1), 8], [q(m.miss, 2), 8], [m.won ? 1 : 0, 1], [0, 2]]);
   const readMission = code => { const v = unpack('M', '', code, [5, 8, 8, 8, 8, 1, 2]) || unpack('M', '', code, [3, 8, 6, 6, 6, 1]); return v && { lesson: v[0], salt: v[1], miss: un(v[2], v[3], v[4]), won: !!v[5] }; };
-  const report = r => pack('R', r.salt, [[r.lesson, 5], [r.seat, 6], [r.day % 32, 5], [r.card || 0, 4], [q(r.stuck, 0), 8], [q(r.stuck, 1), 8], [0, 4]]);
-  const readReport = (code, salt) => { const v = unpack('R', salt, code, [5, 6, 5, 4, 8, 8, 4]) || unpack('R', salt, code, [3, 6, 5, 4, 6, 6]); return v && { lesson: v[0], seat: v[1], day: v[2], card: v[3], stuck: un(v[4], v[5]) }; };
+  const report = r => pack('R', r.salt, [[r.lesson, 5], [r.seat, 6], [r.day % 32, 5], [r.card || 0, 4], [q(r.stuck, 0), 8], [q(r.stuck, 1), 8], [r.card >>> 4, 2], [r.show === true ? 1 : 0, 1], [(r.day >>> 5) & 1, 1]]);
+  const readReport = (code, salt) => { const v = unpack('R', salt, code, [5, 6, 5, 4, 8, 8, 2, 1, 1]) || unpack('R', salt, code, [3, 6, 5, 4, 6, 6]); return v && { lesson: v[0], seat: v[1], day: v[2] + (v[8] || 0) * 32, card: v[3] + ((v[6] || 0) << 4), show: !!v[7], stuck: un(v[4], v[5]) }; };
   /* 從一大段貼上的文字裡找出像碼的字串。ABCDE-FGHJK、ABCDE FGHJK、ABCDEFGHJK 都認得，舊的 4-4 也認得。 */
   function find(text) {
     const t = clean(text), out = [], re = /[0-9A-Z]+/g, w = []; let m;
@@ -41,10 +41,10 @@
       if (s.length === 10 || s.length === 8) { if (!/^\d+$/.test(s)) out.push(s); } // 全是數字的是日期或電話
       else if (pair(w[i], n) && (pair(w[i], n, true) || !pair(n, w[i + 2], true))) { out.push(s + n[0]); i++; } // 前面剛好是等長的名字時，讓給後面有連字號的
     }
-    return [...new Set(out)];
+    return [...new Set(out.reverse())].reverse(); // 重複的留最後一次，意願以最後貼的為準
   }
   const dayNo = d => { d = d || new Date(); return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5); };
-  /* 碼裡只有日期除以 32 的餘數，推回最近的那一天。 */
-  const fullDay = (mod, now) => now - (((now - mod) % 32) + 32) % 32;
+  /* 碼裡只有日期除以 64 的餘數，推回最近的那一天。收碼期限 14 天，舊碼再貼要隔 64 天才會撞到。 */
+  const fullDay = (mod, now) => now - (((now - mod) % 64) + 64) % 64;
   return { mission, readMission, report, readReport, find, dayNo, fullDay };
 });
