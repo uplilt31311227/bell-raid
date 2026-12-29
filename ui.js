@@ -125,15 +125,16 @@ window.UI = (function () {
   addEventListener('pointerdown', () => { pressed = active; }, true);
   addEventListener('click', e => {
     if (e.detail && e.target.matches('.fin canvas') && pressed !== active) return;
+    if (performance.now() < active?.unlock) return;
     skip();
   }, true);
   addEventListener('keydown', e => {
     if (!active || e.repeat) return;
-    skip();
+    if (performance.now() >= active.unlock) skip();
     if (!/^[1-8]$/.test(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
   FX.reduced.addEventListener('change', skip);
-  function timeline(ms, frame, finish, cues, keepNumbers = false) {
+  function timeline(ms, frame, finish, cues, keepNumbers = false, lock = 0) {
     skip();
     return new Promise(resolve => {
       let raf; const timers = [];
@@ -144,6 +145,7 @@ window.UI = (function () {
         finish(skipped); resolve(skipped);
       };
       active = end;
+      end.unlock = start + lock;
       const go = now => {
         const elapsed = Math.max(0, now - start);
         if (elapsed >= ms || FX.reduced.matches) return end(FX.reduced.matches);
@@ -221,17 +223,50 @@ window.UI = (function () {
   function showEffect(start) {
     return timeline(550,null,()=>{},[[0,start]],true);
   }
+  // 命中的光效、全畫面晃動、大字，第一次出現要等顯示卡 0.2–0.4 秒。開場先以看不見的方式演一遍。
+  let drilled;
+  async function drill() {
+    if (drilled) return;
+    drilled = true;
+    const fx = $('#fx'), x = innerWidth/2, y = innerHeight/2, r = innerHeight*.15;
+    const mark = Object.assign(document.createElement('div'), { className:'drill',
+      innerHTML:'<b class="receipt loss">−0123456789</b><b class="receipt stopped">擋下守住了</b>' });
+    fx.style.opacity = mark.style.opacity = .001;
+    $('#floats').append(mark);
+    for (const k of ['wound','shatter','deflect','dissolve','plate','ward']) pt.glyph(k,x,y,r,'#ea957e',1,.2);
+    for (const kind of ['shard','star']) pt.burst(x,y,20,{ kind, r:6, life:.2 });
+    pt.stream(x,y,x,y+r,'#ffba75',true); pt.arc(x,y,r,{ life:.2, col:'#ffba75', wide:5 });
+    if (!FX.calm()) $('#app').animate([{transform:'none'},{transform:'translateY(.1px)'},{transform:'none'}],200);
+    await wait(260);
+    mark.remove(); pt.clear(); fx.style.opacity = '';
+  }
+  const tempo = { wind:700, gap:520, tail:1000, idle:1100, status:350, rest:250, lock:250,
+    full:1500, brief:900, defend:500, quickDefend:400, recover:180, repeat:310,
+    lunge:195, shatter:95, dissolve:295, fallen:390 };
+  function incomingPlan(m, brief = false, raid = false) {
+    const count = m.a ? m.x || 1 : 0, k = !raid && window.FoeSkill?.has(m.k) ? m.k : null;
+    const wind = k ? (brief ? tempo.brief : tempo.full) : (count ? tempo.wind : 0);
+    const start = raid ? 245 : wind;
+    const gap = raid ? 355 : tempo.gap;
+    const impacts = Array.from({length:count || 1}, (_,i) => start + i*gap);
+    const last = impacts.at(-1);
+    const defend = k ? start + (brief ? tempo.quickDefend : tempo.defend) : tempo.idle;
+    const length = raid ? (count ? 970+(count-1)*gap : 560) : count ? last + tempo.tail : defend;
+    return { k, count, impacts, length, brief, soft:FX.calm(), rest:tempo.rest };
+  }
   // 只分配規則已扣掉、擋住的總量。致命傷溢出或護盾沒用完都不再結算。
-  function incoming({ m, dmg, blocked, hp: endHp, max, shield, raid, update, status, defeat, afterHit, saved = 0 }) {
-    const count = m.a ? m.x || 1 : 0, soft = FX.calm();
-    const gap = 355, start = 245, duration = count ? 970+(count-1)*gap : 560;
+  function incoming({ m, brief, dmg, blocked, hp: endHp, max, shield, raid, update, status, defeat, afterHit, saved = 0 }) {
+    const plan = incomingPlan(m, brief, raid);
+    const { k, count, impacts, length:duration, soft } = plan;
+    if (k) try { FoeSkill.prepare(k); } catch (e) { console.warn(e); } // 先備好貼圖再起算，畫面和扣血才對得上
+    const last = impacts.at(-1), settle = duration - tempo.rest;
     const root = document.createElement('div'), bar = $(raid ? '#p-w .pgs' : '#me .hpbar');
     const x = innerWidth/2, y = Math.min(innerHeight*.52, bar.getBoundingClientRect().top*.81);
     const r = Math.min(innerWidth*.28,innerHeight*.15);
-    root.className = 'counter';
+    root.className = k && !count ? 'counter defending' : 'counter';
     root.style.top = y+'px';
     const cues = [], anim = [];
-    let left = dmg, guard = blocked, shook = false;
+    let left = dmg, guard = blocked, shook = false, skill;
     const frame = (at, fn) => cues.push([at,fn]);
     function number(kind,n,label,i) {
       const el = document.createElement('b');
@@ -242,8 +277,14 @@ window.UI = (function () {
       return el;
     }
     frame(0, () => {
+      const start = performance.now();
       $('#floats').append(root);
       afterHit?.(0);
+      if (!raid) {
+        addEventListener('pagehide', skip);
+        if (k) try { skill = FoeSkill.play($('#app'), k, { ...plan, start }); } catch (e) { console.warn(e); } // 畫不出來就只出招，不卡住戰鬥
+        return;
+      }
       if (!count) return;
       S.sfx('lunge');
       if (!soft) anim.push($('#boss').animate([
@@ -251,10 +292,27 @@ window.UI = (function () {
         {transform:'translateY(24%) scale(1.34)',offset:.68}, {transform:'none'}
       ],360));
     });
+    if (k) {
+      const charge = {drain08:'drain', crag08:'enrage', fade10:'slow', bloom09:'enrage'};
+      if (charge[k]) frame(impacts[0]*.42, () => S.sfx(charge[k]));
+      if (!count) frame(last, () => S.sfx('clang'));
+    }
     for (let i=0; i<count; i++) {
       const stop = Math.min(m.a,guard), hit = Math.min(m.a-stop,left);
       guard -= stop; left -= hit;
-      const at = start + i*gap, current = endHp+left, rest = shield-blocked+guard;
+      const at = impacts[i], current = endHp+left, rest = shield-blocked+guard;
+      if (!raid) {
+        const wind = i ? tempo.repeat : k ? tempo.wind : at;
+        const ms = wind + tempo.recover;
+        frame(at-tempo.lunge, () => S.sfx('lunge'));
+        if (!soft) frame(at-wind, () => anim.push($('#boss').animate([
+          {transform:'none', easing:'ease-out'},
+          {transform:'translateY(-7%) scale(.87,.82)', offset:wind*.55/ms},
+          {transform:'translateY(-4%) scale(.91,.76)', offset:wind*.78/ms, easing:'ease-in'},
+          {transform:k === 'crag08' ? 'translateY(28%) scale(1.36)' : 'translateY(19%) scale(1.2)', offset:wind/ms, easing:'ease-out'},
+          {transform:'none'}
+        ],ms)));
+      }
       const weight = Math.min(1,hit/max*3.6);
       if (afterHit) frame(at + (stop && hit ? 155 : 25), () => afterHit(i + 1));
       if (stop || (!hit && raid)) frame(at, () => {
@@ -267,7 +325,8 @@ window.UI = (function () {
         if (!soft && !hit) anim.push($('#boss').animate([{translate:'0 0'},{translate:'0 -12%'},{translate:'0 0'}],270));
       });
       if (!hit && (stop || raid)) continue;
-      frame(at+(stop ? 135 : 0), () => {
+      const delay = stop ? (raid ? 135 : tempo.shatter) : 0;
+      frame(at+delay, () => {
         S.sfx('wound',i+weight);
         if (current > 0 && current < max*.3 && current+hit >= max*.3) S.sfx('pulse');
         update(current,rest);
@@ -285,25 +344,48 @@ window.UI = (function () {
         }
       });
     }
-    if (shield > blocked + saved && !raid) frame(count ? duration-305 : 0, () => {
+    if (shield > blocked + saved && !raid) frame(count ? settle-tempo.dissolve : 0, () => {
       S.sfx('dissolve'); pt.glyph('dissolve',x,y,r*.75,'#85ecff',1,.29);
       update(endHp,saved);
     });
-    if (status) frame(count ? duration-550 : 0,status);
-    if (defeat) frame(duration-405, () => {
+    const change = raid ? (count ? duration-550 : 0) : last + (count ? tempo.status : 0);
+    if (status) frame(change,status);
+    if (defeat) frame(raid ? duration-405 : settle-tempo.fallen, () => {
       root.classList.add('fallen'); S.sfx('fallen');
       const mark = document.createElement('div');
       mark.className = 'last-heart';
       mark.innerHTML = Icons.I('heart').repeat(2);
       root.append(mark);
       pt.burst(x,y+r*.62,28,{ kind:'shard',col:'#eb987a',r:6,v:230,g:680,life:.31 });
-      if (!soft) anim.push(bar.animate([{transform:'none'},{transform:'translateY(2em) rotate(6deg)',opacity:.1}],405));
+      if (!soft) anim.push(bar.animate([{transform:'none'},{transform:'translateY(2em) rotate(6deg)',opacity:.1}],
+        raid ? 405 : {duration:tempo.fallen,fill:'forwards'}));
     });
+    function quiet(skipped) {
+      skill?.stop();
+      pt.clear();
+      pt.draw(0,true);
+      document.querySelectorAll('.counter ~ .gain').forEach(e => e.remove());
+      if (skipped || count) document.querySelectorAll('.counter ~ .sig').forEach(e => e.remove());
+    }
+    if (!raid) frame(settle, quiet);
     return timeline(duration,null,skipped => {
-      if (skipped) { anim.forEach(a=>a?.cancel()); pt.clear(); }
+      if (!raid) {
+        removeEventListener('pagehide', skip);
+        if (skipped) {
+          quiet(true);
+          for (const el of document.querySelectorAll('#bk,#phase,.active-relic')) {
+            el.getAnimations().forEach(a=>a.cancel());
+            el.classList.remove('active-relic');
+          }
+        }
+        if (!count) document.querySelectorAll('.counter ~ .sig').forEach(e => e.remove());
+      }
+      if (skipped || !raid) anim.forEach(a=>a?.cancel());
+      if (skipped && raid) pt.clear();
       root.remove(); update(endHp,raid ? shield-blocked : saved,true);
-    },cues,true);
+    },cues,true,raid ? 0 : tempo.lock);
   }
+  incoming.plan = incomingPlan;
 
   function prize(id) {
     const tower = document.body.classList.contains('home') && window.Tower;
@@ -602,5 +684,5 @@ window.UI = (function () {
     }, cues);
   }
 
-  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, entrance, rehearse, ask, glide, get calm() { return FX.calm(); }, intensity, pulse, gain, heat, prize, timeline, skip, tier, sure, cardHTML, digits, scene, center, blow, signal, showEffect, incoming, relic, hp };
+  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, entrance, rehearse, ask, glide, get calm() { return FX.calm(); }, intensity, pulse, gain, heat, prize, timeline, skip, tier, sure, cardHTML, digits, scene, center, blow, signal, showEffect, drill, incoming, relic, hp };
 })();

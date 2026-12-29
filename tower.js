@@ -115,9 +115,9 @@
     worm:  { name: '錯字蟲', hp: 31, moves: [{ a: 3, x: 2 }, { s: 2 }, { a: 4, x: 2 }] },
     paper: { name: '紙妖', hp: 30, moves: [{ d: 7 }, { a: 10 }, { a: 6, w: 1 }] },
     lock:  { name: '鎖書匣', hp: 54, moves: [{ a: 10 }, { d: 10, s: 1 }, { a: 14 }] },
-    '08':  { name: '枯泉', hp: 96, moves: [{ a: 9 }, { h: 7, a: 5 }, { d: 10 }, { a: 16 }] },
-    '09':  { name: '落瓣', hp: 96, moves: [{ a: 3, x: 3 }, { d: 8, s: 1 }, { a: 4, x: 3 }, { a: 12 }] },
-    '10':  { name: '褪色', hp: 98, moves: [{ a: 8, w: 1 }, { a: 11 }, { d: 9, s: 1 }, { a: 7, x: 2 }] },
+    '08':  { name: '枯泉', hp: 96, moves: [{ a: 9 }, { h: 7, a: 5, k: 'drain08' }, { d: 10, k: 'shell08' }, { a: 16, k: 'crag08' }] },
+    '09':  { name: '落瓣', hp: 96, moves: [{ a: 3, x: 3, k: 'petal09' }, { d: 8, s: 1, k: 'root09' }, { a: 4, x: 3, k: 'petal09' }, { a: 12 }] },
+    '10':  { name: '褪色', hp: 98, moves: [{ a: 8, w: 1, k: 'fade10' }, { a: 11 }, { d: 9, s: 1, k: 'coat10' }, { a: 7, x: 2, k: 'hoof10' }] },
     moth: { name: '蠹魚', hp: 27, moves: [{ a: 5, g: 1 }, { a: 7 }, { a: 4, w: 1 }] },
     mirror: { name: '鏡字', hp: 30, moves: [{ t: 3, d: 4 }, { a: 9 }, { a: 5 }] },
     strip: { name: '封條', hp: 24, moves: [{ d: 10 }, { a: 7 }, { d: 6, a: 5 }] },
@@ -127,9 +127,9 @@
     eater: { name: '食墨獸', hp: 58, moves: [{ a: 9, e: 1 }, { h: 6, a: 6 }, { a: 13 }] },
     mute: { name: '啞鐘', hp: 60, moves: [{ d: 8 }, { c: 1 }, { a: 24 }, { a: 6 }] }
   };
-  FOES['08'].second = [{ a: 12 }, { a: 8, h: 6 }, { a: 16 }];
-  FOES['09'].second = [{ a: 4, x: 3 }, { a: 10, s: 1 }, { a: 5, x: 3 }];
-  FOES['10'].second = [{ a: 11, w: 1 }, { a: 7, x: 2 }, { a: 13 }];
+  FOES['08'].second = [{ a: 12 }, { a: 8, h: 6, k: 'drain08' }, { a: 16, k: 'crag08' }];
+  FOES['09'].second = [{ a: 4, x: 3, k: 'petal09' }, { a: 10, s: 1, k: 'bloom09' }, { a: 5, x: 3, k: 'petal09' }];
+  FOES['10'].second = [{ a: 11, w: 1, k: 'fade10' }, { a: 7, x: 2, k: 'hoof10' }, { a: 13 }];
   const SMALL = ['ink', 'worm', 'paper', 'moth', 'mirror', 'strip', 'gust', 'candle'];
   const ELITE = ['lock', 'screen', 'eater', 'mute'];
   const AFFIXES = { thick: '厚皮', barb: '反震', hasty: '急躁', sip: '吸墨', mend: '自癒' };

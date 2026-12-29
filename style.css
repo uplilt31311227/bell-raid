@@ -624,8 +624,8 @@ body:not(.home) .sig{z-index:3}
 @keyframes blessing{from{translate:0 4vh;scale:.6}35%{scale:1.16}70%{opacity:1}to{translate:0 -3vh;opacity:0}}
 @keyframes curse{from{translate:0 -8vh;scale:1.24}40%{translate:0 0}75%{opacity:1}to{translate:0 2vh;opacity:0}}
 .counter{width:0;height:0}
-.counter.blood::before,.f.critical::after,.counter.fallen::after{content:"";position:fixed;inset:0;pointer-events:none}
-.counter.blood::before{background:radial-gradient(ellipse,transparent 47%,#54141ad4 105%);animation:bruise .55s both}
+.drill{position:absolute;left:50%;top:50%}.drill::before,.counter.blood::before,.f.critical::after,.counter.fallen::after{content:"";position:fixed;inset:0;pointer-events:none}
+.drill::before,.counter.blood::before{background:radial-gradient(ellipse,transparent 47%,#54141ad4 105%);animation:bruise .55s both}
 @keyframes bruise{to{opacity:0}}
 .f.critical::after{box-shadow:inset 0 0 9vmin 1vmin #450e18b3;z-index:-1}
 .critical #me .hpbar{--bc:#ff8a79}.critical #me .now{background:linear-gradient(#f1a785,#bc5d49)}
@@ -639,6 +639,13 @@ body:not(.home) .sig{z-index:3}
 .soft #stage,.soft #stage::before{transition:none}
 .soft #stage.back{transform:translateX(-50%)}
 .soft .counter.blood::before{opacity:.56}
+.home:has(.counter) .sig{animation-duration:.38s}
+.home #floats:has(.counter.defending) .sig{animation:none}
+.home:has(.counter) .gain{top:30%}
+.foe-skill,.foe-skill canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+.skill-name{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:900 1em/1.1 var(--serif);letter-spacing:.09em;padding-left:.09em;text-shadow:0 .04em #0a0605,0 0 .24em currentColor}
+.skill-name::before{content:"";position:absolute;inset:-.38em -.72em;background:var(--brush) center/100% 100%;transform:rotate(-5deg);z-index:-1}
+#app.drained :is(#bg,#stage,#screen){filter:grayscale(var(--stolen))}
 .soft .f .btn,.soft .f .card *{transition:none!important}
 .last-heart{position:absolute;top:8vh;left:0;font-size:min(11vw,7vh);color:#ff9579}
 .last-heart .ic{position:absolute;left:-.5em;clip-path:polygon(0 0,64% 0,42% 44%,57% 44%,34% 100%,0 100%);animation:split-heart .4s both}

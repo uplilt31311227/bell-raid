@@ -804,10 +804,10 @@
     const chart = $('.chart'), last = [...sheet.querySelectorAll('.past.node')].pop();
     // 舞台從大廳搬到戰鬥位置後，WebGL 重新配尺寸會等 GPU。等鏡頭停穩再準備。
     function prepareStage() {
-      window.requestIdleCallback?.(() => {
+      (window.requestIdleCallback || (f => setTimeout(f, 200)))(() => {
         if (!chart.isConnected || chart.classList.contains('chosen') || getComputedStyle($('#stage')).opacity !== '0') return;
         if (boss.resize?.(true)) requestAnimationFrame(prepareStage);
-        else if (run.floor === 6) UI.rehearse(foeL.key, foeL.boss, foeL.epithet); // 下一格就是魔王，先備好登場動畫
+        else if (run.floor === 6) UI.rehearse(foeL.key, foeL.boss, foeL.epithet).then(() => window.FoeSkill?.warm($('#app'), foeL.key)); // 下一格就是魔王，先備好登場動畫
       });
     }
     const max = view.scrollHeight - view.clientHeight;
@@ -1128,14 +1128,19 @@
     }
   }
   /* ---------- 戰鬥 ---------- */
+  const seenSkills = new WeakMap();
   const TINT = { ink: '#93c9e0', worm: '#c9d39a', paper: '#e8dcc0', lock: '#f0b07a' };
   async function fight(n) {
     busy = true; const id = n.foe || foeL.key, big = !n.foe; B = run.fight || T.newFight(run, id, rnd, n); sel = -1;
     S.music(big ? run.fight ? 'boss' : 'off' : n.type === 'elite' ? 'elite' : 'tower'); const img = big ? RAW['b' + id] : RAW['e_' + id] || RAW['b' + foeL.key]; B.tint = TINT[id] || foeL.tint;
     boss.load(img, B.tint, true); $('#screen').innerHTML = ''; ui(); $('#stage').classList.remove('off'); UI.heat(B.streak);
+    if (!seenSkills.has(B)) seenSkills.set(B, new Set());
+    const ready = Promise.all([big && window.FoeSkill?.warm($('#app'), id), !B.over && UI.drill?.()]);
     if (run.fight) {
       if (B.over) return B.over === 'win' ? won() : lost();
       if (B.asking) return turn();
+      const mine = B; await Promise.race([ready, wait(900)]); // 續戰沒有開場橫幅，先備妥再讓人出牌
+      if (B !== mine) return;
       busy = false; return ui();
     }
     B.asking = true; checkpoint();
@@ -1193,11 +1198,11 @@
     $('#phase').textContent = B.phase ? '第二階段' : '';
     boss.shell = eb ? 1 : 0;
   }
-  function player(h,block,instant) {
+  function player(h,block,instant,slow = B.slow) {
     UI.hp($('#me .hpbar'),h,run.max,instant);
     $('.f').classList.toggle('critical',h > 0 && h < run.max*.3);
     $('#bk').innerHTML = badge('block',block) + badge('str',B.str) + badge('clue',+B.clue) +
-      badge('slow',B.slow) + badge('streak',B.streak>1 && B.streak);
+      badge('slow',slow) + badge('streak',B.streak>1 && B.streak);
     $('#meters').innerHTML = (hasBeads() ? `<span class="beads" data-state="beads">珠 ${B.beads || 0}${Array.from({ length: 8 }, (_, i) => `<i class="${i < B.beads ? 'on' : ''}"></i>`).join('')}</span>` : '') +
       (uses('quick') ? `<span data-state="played">已出 ${B.n} 張</span>` : '') +
       (B.saved ? `<span data-state="saved">保留盾 ${B.saved}</span>` : B.keep || T.has(run, 'tile') ? '<span>剩盾留半</span>' : '');
@@ -1361,16 +1366,27 @@
     $('#end').disabled = true;
     $('#hand').replaceChildren(); $('#tip').replaceChildren();
     $('#guide').replaceChildren();
-    const events = o.events.slice(o.played), groups = [[]];
-    let guard = shield;
+    const events = o.events.slice(o.played), groups = [[]], changes = [];
+    let guard = shield, applied = false;
     for (const e of events) {
       if (e.type === 'attack') groups.push([]);
-      else { groups.at(-1).push(e); if (e.type === 'blank') guard += e.block; }
+      else if (['blank','stain','phase','echo'].includes(e.type)) {
+        groups.at(-1).push(e);
+        if (e.type === 'blank') guard += e.block;
+      } else changes.push(e);
     }
     const m = groups.length > 1 && B.over === 'win' ? { ...o.m, x: groups.length - 1 } : o.m;
-    await UI.incoming({ ...o, m, hp: run.hp, max: run.max, shield: guard, saved: B.saved || 0,
-      defeat: B.over === 'lose', update: player, afterHit: i => groups[i]?.forEach(effect),
-      status() { enemy(B.eb); }
+    const seen = seenSkills.get(B), brief = seen.has(m.k);
+    if (m.k) seen.add(m.k);
+    await UI.incoming({ ...o, m, brief, hp: run.hp, max: run.max, shield: guard, saved: B.saved || 0,
+      defeat: B.over === 'lose', afterHit: i => groups[i]?.forEach(effect),
+      update(h, block, instant) { player(h, block, instant, applied || instant ? B.slow : 0); },
+      status() {
+        applied = true;
+        enemy(B.eb);
+        if (B.slow) player(run.hp, guard - o.blocked, true);
+        changes.forEach(effect);
+      }
     });
     ui();
     if (B.over === 'win') return won();
