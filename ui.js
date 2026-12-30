@@ -129,10 +129,11 @@ window.UI = (function () {
     if (e.isTrusted && e.detail && performance.now() - skippedAt < 350 && e.target.closest('#modal .q')) {
       e.preventDefault(); e.stopImmediatePropagation(); return;
     }
+    const meeting = active && $('#app').classList.contains('meeting');
+    // 在地圖連點進場時，第二下不可把亮相跳過。
+    if (meeting && performance.now() < active.unlock) { e.preventDefault(); e.stopImmediatePropagation(); return; }
     if (active) skippedAt = performance.now();
-    if (active && $('#app').classList.contains('meeting')) {
-      e.preventDefault(); e.stopImmediatePropagation(); skip(); return;
-    }
+    if (meeting) { e.preventDefault(); e.stopImmediatePropagation(); skip(); return; }
     if (e.detail && e.target.matches('.fin canvas') && pressed !== active) return;
     if (performance.now() < active?.unlock) return;
     skip();
@@ -212,8 +213,9 @@ window.UI = (function () {
   };
   function meet(name, line, { elite, brief } = {}) {
     const app = $('#app'), stage = $('#stage'), lead = $('#boss'), soft = FX.calm();
-    const duration = soft ? 1100 : brief ? 1700 : elite ? 2600 : 2500;
-    const roar = elite ? duration * .45 : brief ? 340 : 520;
+    // 吼聲後名牌與站定的怪物要同時停留：首遇約 3 秒，再遇約 2 秒，才看得清造型和名字。
+    const duration = soft ? (brief ? 2200 : 3200) : elite ? (brief ? 3400 : 5200) : brief ? 2800 : 4200;
+    const roar = elite ? (brief ? 1000 : 1500) : brief ? 480 : 800;
     const retreat = duration - (brief ? 470 : 610);
     const plate = document.createElement('div'), moves = [], cues = [];
     const play = (el, frames, opts) => moves.push(el.animate(frames, opts));
@@ -294,7 +296,7 @@ window.UI = (function () {
       moves.forEach(a => a?.cancel());
       reveal();
       if (skipped) pt.clear();
-    }, cues, true);
+    }, cues, true, 400);
   }
   function intensity() {
     return `<button class="pledge box" data-v="intensity" ${FX.reduced.matches ? 'disabled' : ''}><span>特效強度</span><b>${FX.calm() ? '柔和' : '完整'}</b></button>`;
