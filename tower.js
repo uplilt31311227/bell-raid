@@ -165,6 +165,10 @@
     const hp = Math.round(F.hp * (0.88 + r() * 0.24) * (affix === 'hasty' ? 0.85 : 1));
     return { foe, hp, start: Math.floor(r() * F.moves.length), affix };
   }
+  // 成群的小怪。隻數由已擲出的數字推得，不多擲骰，同一週的天梯地圖才不會變。
+  const packOf = (node, f) => { const n = (node.hp * 7 + node.start * 3 + f) % 6; return n < 2 ? 1 : n < 4 || f < 3 ? 2 : 3; };
+  const SHARE = [0, 1, 0.62, 0.44];
+  const alive = (b, hp = b.hp) => Math.ceil(hp * (b.pack || 1) / b.max);
   function makeMap(r, lesson) {
     const rows = [['fight', 'fight', 'fight'], ['fight', 'event', 'fight'], ['fight', 'rest', 'event'], ['elite', 'fight', 'event'], ['fight', 'event', 'rest'], ['elite', 'fight', 'fight'], ['rest', 'rest', 'rest'], ['boss']];
     let sixth;
@@ -179,7 +183,8 @@
       if (!elite && f === 4) marked = r() < 0.5;
       if (!elite && f === 5) marked = sixth = sixth == null ? r() < 0.5 : !sixth;
       const affix = marked ? pick(Object.keys(AFFIXES), r) : null;
-      return { ...node, ...enemyNode(pick(elite ? ELITE : SMALL, r), r, affix) };
+      const foe = enemyNode(pick(elite ? ELITE : SMALL, r), r, affix);
+      return { ...node, ...foe, pack: elite || affix || !f ? 1 : packOf(foe, f) };
     }));
     // 每個出發格都留一條可以避開詞綴的路。
     for (let f = 1; f < map.length; f++) {
@@ -293,10 +298,11 @@
     // 帶越多加強牌出發，敵人越強，老玩家的塔才有挑戰
     const hp = Math.round((node.hp || F.hp) * (1 + (run.v ? CFG.lvHp : 0.06) * run.lv) * (1 + CFG.upHp * (run.ups || 0)));
     const affix = node.affix || null, opening = [];
+    const pack = SMALL.includes(foe) && !affix && [2, 3].includes(node.pack) ? node.pack : 1;
     const seal = has(run, 'sealstone') && (ELITE.includes(foe) || F.second) ? Math.round(hp / 10) : 0;
     if (affix) opening.push({ type: 'affix', key: affix });
     if (seal) opening.push({ type: 'sealstone', dmg: seal });
-    const b = { v: run.v || 0, foe, hp: hp - seal, max: hp, affix, opening, eb: affix === 'thick' ? 8 : 0, es: 0, i: node.start || 0,
+    const b = { v: run.v || 0, foe, pack, hp: hp - seal, max: hp, affix, opening, eb: affix === 'thick' ? 8 : 0, es: 0, i: node.start || 0,
       draw: shuffle(run.deck, r), hand: [], disc: [], ink: 0, block: has(run, 'stone') ? 6 : 0, str: has(run, 'inkcake') ? 2 : 0,
       streak: 0, turn: 0, n: 0, used: [], last: null, half: 0, clue: false, wrong: false, answered: false, slow: 0, over: null,
       beads: has(run, 'abacus') ? 3 : 0, stain: run.carry || 0, bedrock: 0, pearl: 0, once: [], thorns: 0, drain: 0 };
@@ -307,14 +313,17 @@
     const F = FOES[foeId(b.foe)], moves = b.phase && F.second || F.moves, m = moves[b.i % moves.length];
     const bonus = (b.affix === 'hasty' ? 2 : 0) + (run.v && F.second && b.wrong && b.answered !== false ? Math.ceil(CFG.bossWrong / (m.x || 1)) : 0); // 連擊時平均分給每一下
     const a = m.a ? Math.round((m.a * (1 + (run.v ? CFG.lvDmg : 0.045) * run.lv) * (1 + CFG.upDmg * (run.ups || 0)) + b.es + bonus) * (1 - b.half / 100)) : 0;
+    // 成群時一隻打一下，倒了就少一下；連擊併進同一下。
+    if (a && b.pack > 1) return { ...m, a: Math.max(1, Math.round(a * (m.x || 1) * SHARE[b.pack])), x: alive(b) };
     return { ...m, a, x: m.x || 1 };
   }
   function hurt(b, n, pierce, events, type) {
     const blocked = pierce ? 0 : Math.min(b.eb, n);
     b.eb -= blocked;
-    const dmg = Math.min(b.hp, n - blocked);
+    const dmg = Math.min(b.hp, n - blocked), before = b.pack > 1 && alive(b);
     b.hp -= dmg;
     events.push({ type, dmg, blocked, hp: b.hp, eb: b.eb });
+    if (before && b.hp && alive(b) < before) events.push({ type: 'fell', n: before - alive(b), left: alive(b) });
     if (!b.hp) b.over = 'win';
     else if (b.v && !b.phase && FOES[b.foe].second && 2 * b.hp < b.max) {
       b.phase = 2; b.i = 0; events.push({ type: 'phase', phase: 2 });
@@ -498,6 +507,7 @@
     if (b.stain) {
       hurt(b, b.stain, true, events, 'stain'); b.stain--;
       if (b.over) return out;
+      if (m.a && b.pack > 1) m.x = alive(b); // 被墨痕滴倒的不再出手
     }
     b.eb = 0; b.thorns = 0;
     out.m = m; b.answered = false; // 下一招的預告不含這題的懲罰
@@ -507,7 +517,10 @@
       b.block -= blocked; out.blocked += blocked; run.hp -= dmg; out.dmg += dmg;
       events.push({ type: 'attack', dmg, blocked, hp: run.hp });
       if (!run.hp) b.over = 'lose';
-      else if (b.echo) hurt(b, b.echo, false, events, 'echo');
+      else if (b.echo) {
+        hurt(b, b.echo, false, events, 'echo');
+        if (b.pack > 1) m.x = Math.max(k + 1, alive(b)); // 剛被震倒的不再出手
+      }
     }
     if (b.over) return out;
     if (m.d) b.eb = m.d;
@@ -566,7 +579,7 @@
   /* 回報碼裡卡住的題：現在還錯著、錯最多次的兩題 */
   const stuck = mem => Object.keys(mem).filter(q => mem[q].w >= 2 && !mem[q].b).sort((a, b) => mem[b].w - mem[a].w).slice(0, 2).map(Number);
 
-  return { CFG, CARDS, ORDER, RARITY, SCHOOLS, RELICS, RELIC_INFO, FOES, SMALL, ELITE, AFFIXES, pick, shuffle, num, text,
+  return { CFG, CARDS, ORDER, RARITY, SCHOOLS, RELICS, RELIC_INFO, FOES, SMALL, ELITE, AFFIXES, alive, pick, shuffle, num, text,
     clean, newRun, leading, choices, move, has, addRelic, swapRelic, relicPool, heal, rest, take, enemyNode,
     newFight, intent, grade, answer, power, parts, usable, play, endTurn, finishFight, rewards, takeHome, learn, nextQ, known, stuck };
 });

@@ -200,6 +200,7 @@ window.Strike = (function () {
         }
       });
       layer.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+      layer.style.left = boss.offsetLeft + 'px'; // 兩隻一群時主怪不在正中
       boss.after(layer); s.layers.push({layer,side});
     }
     if (!white) boss.style.opacity = '0';

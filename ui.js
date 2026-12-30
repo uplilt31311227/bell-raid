@@ -122,9 +122,17 @@ window.UI = (function () {
     }
   }
   // 畫完的 pointerup 會開啟評分，緊跟著的同一次 click 不能把它跳過。
-  let pressed;
+  let pressed, skippedAt = -Infinity;
   addEventListener('pointerdown', () => { pressed = active; }, true);
   addEventListener('click', e => {
+    // 連點跳過時，第二下不可落在剛彈出的選項上。
+    if (e.isTrusted && e.detail && performance.now() - skippedAt < 350 && e.target.closest('#modal .q')) {
+      e.preventDefault(); e.stopImmediatePropagation(); return;
+    }
+    if (active) skippedAt = performance.now();
+    if (active && $('#app').classList.contains('meeting')) {
+      e.preventDefault(); e.stopImmediatePropagation(); skip(); return;
+    }
     if (e.detail && e.target.matches('.fin canvas') && pressed !== active) return;
     if (performance.now() < active?.unlock) return;
     skip();
@@ -160,6 +168,133 @@ window.UI = (function () {
       }
       timers.push(setTimeout(() => end(false), ms));
     });
+  }
+  // 以剩餘隻數為準，跳過時也能清掉尚在散開的同伴。
+  function fell(left, instant = false) {
+    const stage = $('#stage');
+    // 粉塵散完才重新站位，避免直式畫面改寬時把倒下的同伴推到螢幕外。
+    function settle() {
+      if (stage.querySelector('.falling')) return;
+      const mates = stage.querySelectorAll('.mate').length;
+      if (mates) stage.dataset.pack = mates + 1;
+      else delete stage.dataset.pack;
+    }
+    let delay = 0;
+    for (const mate of [...stage.querySelectorAll('.mate')].reverse()) {
+      if (+mate.dataset.slot < left) continue;
+      if (instant || FX.calm()) { mate.remove(); continue; }
+      if (mate.classList.contains('falling')) continue;
+      mate.classList.add('falling');
+      const anim = mate.animate([
+        { transform: 'none' }, { transform: 'translate(-6%,-8%) rotate(-9deg)', offset: .22 },
+        { transform: 'translate(4%,2%) rotate(5deg)', offset: .44 },
+        { transform: 'translateY(35%) scale(.04)' }
+      ], { delay, duration: 400, fill: 'forwards' });
+      setTimeout(() => {
+        if (!mate.isConnected) return;
+        const [x, y] = point(mate);
+        pt.burst(x, y, 44, { v: 330, life: .43, up: 90, cols: ['#b7c6cd','#fffdf4','#7c8791'] });
+      }, delay + 138);
+      anim.onfinish = () => {
+        if (!mate.isConnected) return;
+        mate.remove(); settle();
+      };
+      delay += 95;
+    }
+    settle();
+  }
+
+  const wakeMotion = {
+    lock: ['translateY(8%) scale(1.06,.72)', 'translateY(-5%) scale(.96,1.12)', 'translateY(3%) scale(1.05,.92)', 'translateY(-1%)'],
+    screen: ['scaleX(.38)', 'scaleX(1.14)', 'scaleX(.94)', 'scaleX(1.03)'],
+    eater: ['translateY(23%) scale(.94,.55)', 'translateY(-4%) scale(.96,1.09)', 'translateY(2%) scale(1.03,.96)', 'translateY(-1%)'],
+    mute: ['rotate(-16deg)', 'rotate(14deg)', 'rotate(-9deg)', 'rotate(5deg)']
+  };
+  function meet(name, line, { elite, brief } = {}) {
+    const app = $('#app'), stage = $('#stage'), lead = $('#boss'), soft = FX.calm();
+    const duration = soft ? 1100 : brief ? 1700 : elite ? 2600 : 2500;
+    const roar = elite ? duration * .45 : brief ? 340 : 520;
+    const retreat = duration - (brief ? 470 : 610);
+    const plate = document.createElement('div'), moves = [], cues = [];
+    const play = (el, frames, opts) => moves.push(el.animate(frames, opts));
+    const cue = (at, fn) => cues.push([at, fn]);
+    plate.className = 'meet' + (elite ? ' elite' : '');
+    plate.innerHTML = (elite ? '<small>菁英</small>' : '') + `<b>${esc(name)}</b><span>${esc(line)}</span>`;
+    $('#floats').append(plate); app.classList.add('meeting');
+    const reveal = () => { app.classList.remove('meeting'); plate.remove(); };
+    if (soft) {
+      plate.classList.add('show');
+    } else {
+      const w = stage.offsetWidth, pack = +stage.dataset.pack || 1;
+      const portrait = innerWidth < innerHeight;
+      const wide = pack === 3 ? (portrait ? 2.01 : 2.32) : pack === 2 ? (portrait ? 1.52 : 1.72) : elite ? .96 : .94;
+      const zoom = Math.min(innerWidth / (w * wide), innerHeight * (pack > 1 ? .69 : elite ? .72 : .82) / w);
+      const y = innerHeight * (portrait ? .426 : .374) - stage.offsetTop - w/2;
+      const focus = s => `translate(-50%,${y}px) scale(${zoom*s})`;
+      const back = { transform:'translateX(-50%)' }, ease = 'cubic-bezier(.2,.8,.32,1)';
+      const end = retreat + (brief ? 235 : 305);
+      const approach = elite ? [
+        { transform:focus(.70) }, { transform:focus(.92), offset:roar/end, easing:ease },
+        { transform:focus(1.09), offset:(roar+125)/end },
+        { transform:focus(.96), offset:(roar+265)/end }
+      ] : [{ transform:focus(.78), easing:ease }, { transform:focus(1), offset:roar/end }];
+      play(stage, [...approach, { transform:focus(1), offset:retreat/end, easing:'ease-in-out' }, back], end);
+      if (elite) {
+        boss.sleeping = true;
+        stage.classList.add('sleeping');
+        const tremble = Array.from({ length:24 }, (_,i) => ({
+          translate: ((i%2 ? 1 : -1) * (i/23)**3 * 6) + 'px ' + (i%3-1)*i*.1 + 'px'
+        }));
+        play(lead, tremble, roar);
+        cue(roar, () => {
+          boss.sleeping = false;
+          stage.classList.remove('sleeping');
+          play(lead, [...wakeMotion[elite], 'none'].map(transform => ({transform})), brief ? 360 : 520);
+          const [x,y,w] = center();
+          if (performance.now() - lastWhite >= 1000) {
+            lastWhite = performance.now();
+            const flash = document.createElement('div');
+            flash.className = 'wake-flash'; $('#floats').append(flash);
+            play(flash, [{opacity:.42},{opacity:0}], 185);
+            moves.at(-1).onfinish = () => flash.remove();
+          }
+          pt.ring(x,y,w*.48,boss.color);
+          if (elite === 'lock') for (const side of [-1,1])
+            pt.burst(x+side*w*.32,y,16,{kind:'shard',v:530,r:7,life:.5,cols:['#d4c8b2',boss.color]});
+        });
+        if (elite === 'mute') for (const lag of [160,300,440]) cue(roar+lag, () => {
+          const [x,y,w] = center(); pt.ring(x,y,w*.58,boss.color);
+        });
+      } else {
+        [lead, ...stage.querySelectorAll('.mate')].forEach((el, i) => {
+          play(el, [{transform:'translateY(21%) scale(.05)'}, {transform:'translateY(-3%) scale(1.04)',offset:.72}, {transform:'none'}],
+            {delay:i*180,duration:300,easing:ease,fill:'backwards'});
+        });
+      }
+      cue(roar, () => {
+        S.sfx('roar');
+        if (!elite) play(lead, [{ transform:'none' }, { transform:'scale(1.06) translateY(-2%)', offset:.3 }, { transform:'none' }], 380);
+        moves.push(FX.shake(app, elite ? 12 : 6, 245));
+        const [x,y,w] = center();
+        pt.burst(x,y+w*.27,elite ? 42 : 18,{v:365,life:.5,kind:elite ? 'shard' : 'dust',cols:['#fffdf4',boss.color]});
+      });
+      cue(roar + (elite ? 110 : 0), () => plate.classList.add('show'));
+      cue(retreat, () => plate.classList.remove('show'));
+      cue(end, () => {
+        reveal();
+        for (const el of document.querySelectorAll('.f-top,.f-foe,.f-low'))
+          play(el, [{transform:el.matches('.f-low') ? 'translateY(42px)' : 'translateY(-36px)'},{transform:'none'}],
+            { duration:brief ? 165 : 210, easing:ease });
+      });
+    }
+    return timeline(duration, null, skipped => {
+      boss.sleeping = false;
+      stage.classList.remove('sleeping');
+      $('.wake-flash')?.remove();
+      moves.forEach(a => a?.cancel());
+      reveal();
+      if (skipped) pt.clear();
+    }, cues, true);
   }
   function intensity() {
     return `<button class="pledge box" data-v="intensity" ${FX.reduced.matches ? 'disabled' : ''}><span>特效強度</span><b>${FX.calm() ? '柔和' : '完整'}</b></button>`;
@@ -269,6 +404,7 @@ window.UI = (function () {
     if (k) root.dataset.skill=k;
     root.style.top = y+'px';
     const cues = [], anim = [];
+    const attackers = [$('#boss'), ...document.querySelectorAll('#stage .mate:not(.falling)')];
     let left = dmg, guard = blocked, shook = false, skill, articulated;
     const stopBody = () => {
       articulated=true;
@@ -291,7 +427,7 @@ window.UI = (function () {
       if (!raid) {
         addEventListener('pagehide', skip);
         addEventListener('resize', stopBody);
-        if (count || k) articulated=boss.start(plan,start);
+        if ((count || k) && attackers.length === 1) articulated=boss.start(plan,start);
         if (k) try { skill = FoeSkill.play($('#app'), k, { ...plan, start }); } catch (e) { console.warn(e); }
         return;
       }
@@ -313,11 +449,12 @@ window.UI = (function () {
       const stop = Math.min(m.a,guard), hit = Math.min(m.a-stop,left);
       guard -= stop; left -= hit;
       const at = impacts[i], current = endHp+left, rest = shield-blocked+guard;
+      const attacker = attackers[i] || attackers[0];
       if (!raid) {
         const wind = i ? tempo.repeat : k ? tempo.wind : at;
         const ms = wind + tempo.recover;
         frame(at-tempo.lunge, () => S.sfx('lunge'));
-        if (!soft) frame(at-wind, () => !articulated && anim.push($('#boss').animate([
+        if (!soft) frame(at-wind, () => !articulated && anim.push(attacker.animate([
           {transform:'none', easing:'ease-out'},
           {transform:'translateY(-7%) scale(.87,.82)', offset:wind*.55/ms},
           {transform:'translateY(-4%) scale(.91,.76)', offset:wind*.78/ms, easing:'ease-in'},
@@ -334,7 +471,7 @@ window.UI = (function () {
         update(current+hit,rest);
         pt.glyph(kind,x,y,r,col,2,.32);
         pt.burst(x,y,32,{kind:'shard',col,v:470,r:7,life:.32});
-        if (!soft && !hit && !articulated) anim.push($('#boss').animate([{translate:'0 0'},{translate:'0 -12%'},{translate:'0 0'}],270));
+        if (!soft && !hit && !articulated) anim.push(attacker.animate([{translate:'0 0'},{translate:'0 -12%'},{translate:'0 0'}],270));
       });
       if (!hit && (stop || raid)) continue;
       const delay = stop ? (raid ? 135 : tempo.shatter) : 0;
@@ -679,9 +816,10 @@ window.UI = (function () {
       const a = plan.at(-1);
       if (a.o.finale) { pt.finale(false); if (instant) pt.clear(); }
       if (instant) {
-        pt.clear(); a.o.armor?.();
+        pt.clear();
         // 被略過的攻擊仍要套用反震等後續狀態。
         for (const step of plan) if (!step.hit) step.o.after?.forEach(step.o.effect);
+        a.o.armor?.(true);
         if (FX.reduced.matches && !a.o.finale) {
           for (const {o,t} of plan) {
             if (!o.quiet) S.sfx(o.id || 'strike',t);
@@ -708,5 +846,5 @@ window.UI = (function () {
     }, cues);
   }
 
-  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, entrance, rehearse, ask, glide, get calm() { return FX.calm(); }, intensity, pulse, gain, heat, prize, timeline, skip, tier, sure, cardHTML, digits, scene, center, blow, signal, showEffect, drill, incoming, relic, hp };
+  return { shut, $, ART, rnd, wait, esc, today, cut, boss, pt, toast, float, banner, entrance, meet, fell, rehearse, ask, glide, get calm() { return FX.calm(); }, intensity, pulse, gain, heat, prize, timeline, skip, tier, sure, cardHTML, digits, scene, center, blow, signal, showEffect, drill, incoming, relic, hp };
 })();

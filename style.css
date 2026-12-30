@@ -896,3 +896,80 @@ body:not(.home) .sig{z-index:3}
  .home .f-me:has(#bk){grid-template-columns:minmax(6em,1fr) auto auto}
  .home .f #bk{grid-row:auto;grid-column:auto;max-width:35vw}
 }
+/* 書塔小怪。舞台保留正方形，兩側留給後排；意圖和手牌在另一層。 */
+.home #stage.mob{--side:min(40vh,69vw);--mid:35.6vh;top:calc(var(--mid) - var(--side)/2)}
+.home #stage.champ{--side:min(47vh,81vw)}
+.home #stage.mob[data-pack="3"]{--side:min(44vh,42vw)}
+.home #stage.mob[data-pack="2"]{--side:min(44vh,56vw)}
+.mob[data-pack="2"] #boss{left:30%}
+.mob[data-pack="2"] #boss-shadow{translate:42%}
+.mate{position:absolute;top:4%;width:73%;left:-61%;transform-origin:50% 72%}
+.mate[data-slot="2"]{top:-2%;left:86%;width:69%}
+.mob[data-pack="2"] .mate{left:-28%;top:2%;width:76%}
+.mate canvas{display:block;width:100%;transform-origin:50% 92%;scale:-1 1;rotate:-5deg;animation:breath-mob 3.7s -1.8s infinite ease-in-out}
+.mate[data-slot="2"] canvas{scale:1;rotate:6deg;animation-duration:4.6s;animation-delay:-.35s}
+@keyframes breath-mob{50%{transform:scale(.98,1.047) rotate(2deg)}}
+#stage.champ::after{content:"";position:absolute;inset:-13%;z-index:-1;background:radial-gradient(closest-side,color-mix(in srgb,var(--tone) 28%,transparent),transparent)}
+.meeting #stage.champ::after{background:radial-gradient(closest-side,color-mix(in srgb,var(--tone) 62%,transparent),transparent)}
+.meeting #stage.sleeping::after{display:none}
+.meeting:has(.sleeping) #bg::after{background:#000e}
+#stage.sleeping #boss-shadow{visibility:hidden}
+.wake-flash{position:fixed;inset:0;background:#fff2d8;opacity:0;will-change:opacity}
+.home .node.elite .pen .thin{stroke:#ffdc72;stroke-width:3;opacity:1}
+.home .node.elite:not(.past) .pen .fill{fill:#63331a}
+.home .node.elite .inked{stroke:#ffdf8c}
+.elite-tag,.meet small{color:#ffe29a;letter-spacing:.18em;font:700 .64em/1.35 var(--sans);padding:.05em .36em .05em .52em;border:1px solid #d49d49;background:#42290e;border-radius:.28em;vertical-align:middle;margin-right:.55em}
+.champ~#screen #foe .hpbar{--bc:#ffcf6b;box-shadow:0 0 .55em #ffc14a30}
+.champ~#screen #foe{position:relative}
+.champ~#screen #foe::before,.champ~#screen #foe::after{content:"";position:absolute;top:50%;width:.5em;height:.5em;background:var(--yellow);transform:translateY(-50%) rotate(45deg)}
+.champ~#screen #foe::before{left:-.74em}
+.champ~#screen #foe::after{right:-.74em}
+.home .plan.status{color:var(--coral);padding:0;background:none;border:none}
+.home .plan.status::after{content:"?";font-size:.75em;color:#ddd;border:1px solid;border-radius:50%;width:1.3em;line-height:1.2}
+#pack{color:#ffdc8c}
+#foe .hpbar u{width:.18em;background:#f9efce;box-shadow:0 0 0 1px #200d08}
+@media(min-aspect-ratio:6/5){
+ .mob~#screen .f-foe{width:min(46vw,32em);margin-top:-2.2em}
+ .mob~#screen .f-top .relics{max-width:13vw;margin-right:auto;flex-wrap:nowrap;overflow-x:auto}
+ .mob~#screen .f-top .relic{flex:none}
+ .mob~#screen .f #it{right:-42%;max-width:41%}
+ .mob~#screen #meters,.mob~#screen #guide{position:absolute;left:3vw;max-width:21vw}
+ .mob~#screen #guide{top:30%;padding:.25em .55em;border-left:2px solid #edcb80;text-align:left}
+ .mob~#screen #meters{top:21%}
+ .mob~#screen .f-tip{justify-self:end;max-width:36vw}
+}
+@media(max-height:480px) and (orientation:landscape){
+ .home #stage.mob{--mid:39.4vh;--side:36vh}
+ .home #stage.champ{--side:42.4vh}
+ .home #stage.mob[data-pack]{--side:36vh}
+ .mob~#screen .f .f-foe{width:48vw;margin-top:-1.3em}
+ .mob~#screen .f #meters{top:22%;max-width:22vw}
+ .mob~#screen #guide{top:32%;font-size:14px;line-height:1.35}
+ .mob~#screen .f .f-tip{max-width:36vw;font-size:1em}
+}
+@media(orientation:portrait){
+ .home #stage.mob{--mid:41.5vh;--side:min(42vh,84vw)}
+ .home #stage.champ{--side:min(49.5vh,99vw)}
+ .home #stage.mob[data-pack="3"]{--side:min(42vh,60vw)}
+ .home #stage.mob[data-pack="2"]{--side:min(42vh,60vw)}
+ .mate{left:-32%;top:-26%;width:66%}
+ .mate[data-slot="2"]{left:70%;top:-31%;width:64%}
+ .mob[data-pack="2"] .mate{left:-25%;top:-3%;width:76%}
+ .mob~#screen #guide{line-height:1.45;padding:.35em}
+}
+/* 名牌與怪物分區，平板橫放時預留至少四分之一高度。 */
+.meeting #screen,.meeting~#mode{visibility:hidden;transition-property:none!important}
+.meet{position:absolute;inset:73vh 0 auto;display:grid;gap:.18em;justify-items:center;text-align:center;padding:.5em 1em;background:linear-gradient(90deg,transparent,#090b0cde 34%,#090b0cde 66%,transparent);opacity:0;transform:translateY(14px);transition:opacity .17s,transform .23s ease-out;will-change:opacity,transform}
+.meet.show{opacity:1;transform:none}
+.meet b{font:900 min(10vw,6.6vh,3.15em)/1.2 var(--serif);letter-spacing:.12em;padding-left:.12em;text-shadow:0 2px 6px #000}
+.meet b::before,.meet b::after{content:"";display:inline-block;width:min(9vw,2em);height:1px;vertical-align:middle;background:linear-gradient(90deg,transparent,currentColor);margin:0 .36em .16em .24em}
+.meet b::after{transform:scaleX(-1);margin-inline:.24em .36em}
+.meet.elite b{color:#ffe09a}
+.meet small{font-size:min(3.7vh,1em);margin:0}
+.meet span{font-size:clamp(14px,min(4.6vw,3.6vh),1.22em);color:#e4dfce}
+@media(orientation:portrait){.meet{top:67vh}.meet b{font-size:9.3vw;white-space:nowrap}.meet b::before,.meet b::after{width:6vw}}
+@media(max-height:480px){.meet{padding:.25em;gap:0}}
+.soft .meet{transform:none}
+.soft .mate canvas{animation:none}
+.soft .meeting #stage.mob{animation:fade .2s}
+.soft .meeting .meet{top:70vh}

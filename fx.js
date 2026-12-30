@@ -24,7 +24,7 @@ uniform sampler2D tex;
 uniform float t,hurt,gone,rage,shell,brink,kind,flash,alpha;
 uniform vec3 tint, registration, sweep;
 uniform vec2 face;
-uniform float fringe;
+uniform float fringe, elite;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
   void main(){
@@ -75,9 +75,9 @@ uniform float fringe;
       m=(m*2.+texture2D(tex,q+o).r+texture2D(tex,q-o).r)*.25;
     }
     float hi=max(ink.r,max(ink.g,ink.b)), lo=min(ink.r,min(ink.g,ink.b));
-    float color=step(.5,fringe)*smoothstep(.065,.22,(hi-lo)/max(.22,hi));
+    float color=step(.5,max(fringe,elite))*smoothstep(.065,.22,(hi-lo)/max(.22,hi));
     float l=mix(ink.r,hi,color)*inb;
-    if(fringe<.5) l*=1.-smoothstep(.44,.56,distance(u,vec2(.5)));
+    if(max(fringe,elite)<.5) l*=1.-smoothstep(.44,.56,distance(u,vec2(.5)));
     l=smoothstep(.05,.92,l)*1.18;
     float keep=smoothstep(gone*1.25-.12,gone*1.25,d+.02);l*=mix(1.,keep,step(.001,gone));
     vec3 c=mix(vec3(1.),tint,.34+.3*sin(t*1.2+u.y*3.)*.3);
@@ -97,6 +97,7 @@ uniform float fringe;
     float shine=.94+.17*wave+.27*sparkle+.42*flash;
     vec3 pigment=ink/max(hi,.01)*min(shine,1.04/max(l,.01));
     c=mix(c*(1.+.11*flash),pigment,color);
+    if(elite>1.5) c*=mix(.24,2.2,color);
     float body=(1.-smoothstep(.2,.5,distance(u,vec2(.5,.54))))*.72*(1.-gone);
     float a=clamp(l+body*(1.-l),0.,1.);
     gl_FragColor=vec4(c*l+lit,max(a,lit.r))*alpha;
@@ -163,7 +164,7 @@ uniform float fringe;
     }
     if (gl) {
       const U={}, previous={};
-      let picture, still=false, lost=false;
+      let picture, sleeper, still=false, lost=false;
       const sh = (ty, s) => { const o = gl.createShader(ty); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
       function texture(image) {
         const tex=gl.createTexture();
@@ -181,7 +182,7 @@ uniform float fringe;
         gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
         gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
         gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
-        for (const k of [...fields,'t','tint','registration','face','fringe','sweep','flash','alpha'])
+        for (const k of [...fields,'t','tint','registration','face','fringe','elite','sweep','flash','alpha'])
           U[k]=gl.getUniformLocation(pr,k);
       }
       function render(image,p,t,state) {
@@ -191,6 +192,7 @@ uniform float fringe;
         gl.uniform2f(U.face,fx,fy);
         const fringe=p.key==='hoof10_1' ? 4 : p.key ? bank.fringe : 0;
         gl.uniform1f(U.fringe,fringe);
+        gl.uniform1f(U.elite,S.sleeping ? 2 : S.pair ? 1 : 0);
         gl.uniform3f(U.sweep,p.dx,p.dy,p.blur);
         gl.uniform1f(U.flash,p.flash);
         gl.uniform1f(U.alpha,p.alpha);
@@ -255,29 +257,35 @@ uniform float fringe;
       function upload() {
         if (lost) return;
         if (picture) gl.deleteTexture(picture);
+        if (sleeper) gl.deleteTexture(sleeper);
+        sleeper=S.pair ? texture(S.pair[0]) : null;
         picture=texture(img);
         still=false; S.ready=true;
       }
       setup();
       canvas.addEventListener('webglcontextlost',e=>{
-        e.preventDefault(); lost=true; S.ready=false; S.reset(); release(); picture=null;
+        e.preventDefault(); lost=true; S.ready=false; S.reset(); release(); picture=sleeper=null;
       });
       canvas.addEventListener('webglcontextrestored',()=>{
         lost=false; setup();
         if (img?.naturalWidth) upload();
         if (S.id && window.POSE?.[S.id]) S.prepare(S.id,POSE[S.id]);
       });
-      S.load=(src,tint,appear,id)=>{
+      S.load=(src,tint,appear,id,pair)=>{
         if (bank && bank.id!==id) release();
         S.reset(); S.id=id; S.color=tint;
         S.ready=false; S.gone=appear?1:0; S.goneTo=0; S.hurt=S.rage=S.brink=S.brinkTo=0;
         S.tint=[1,3,5].map(i=>parseInt(tint.substr(i,2),16)/255);
+        S.pair=pair; S.sleeping=false;
+        // 兩張都已解碼，先上傳。覺醒那格只切換紋理。
+        if (pair) { img=pair[1]; upload(); return; }
         const im=img=new Image();
         im.onload=()=>{ if (img===im) upload(); }; im.src=src;
       };
       S.resize=(staged=false,big=!!act?.align['atk'+S.id])=>{
         const limit=big ? (innerWidth<600 ? 900 : 1100) : 1000;
-        const px=Math.min(limit,Math.round(width*(big?1.72:1)*Math.min(2,devicePixelRatio || 1)));
+        const density=Math.min(2,devicePixelRatio || 1);
+        const px=Math.min(limit,Math.round(width*(big ? 1.72*density : stage.classList.contains('mob') ? Math.max(1.65,density) : density)));
         if (!px || (canvas.width === px && canvas.height === px)) return;
         still=false;
         if (canvas.height !== px) {
@@ -306,12 +314,23 @@ uniform float fringe;
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         if (!S.ready) return;
         const frame=pose || {dx:0,dy:0,blur:0,alpha:1,flash:0};
-        render(frame.key ? bank.images[frame.key] : picture,frame,t,S);
+        render(frame.key ? bank.images[frame.key] : S.sleeping && sleeper || picture,frame,t,S);
       };
     } else { // 沒有 WebGL 就直接貼圖
       const c = canvas.getContext('2d');
-      S.load = (src,tint,appear,id) => { S.reset(); S.id=id; S.color=tint; img = new Image(); img.src = src; S.gone = S.goneTo = S.brink = S.brinkTo = 0; canvas.width = canvas.height = 700; };
-      S.draw = (t, dt, now=performance.now()) => { advance(now); if (calm()) { S.hurt = 0; S.gone = S.goneTo; } S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * 4.5); S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2); c.clearRect(0, 0, 700, 700); if (!img || !img.complete) return; c.globalAlpha = 1 - S.gone; c.globalCompositeOperation = 'source-over'; c.drawImage(img, S.hurt * 20 * Math.sin(t * 60), S.brink * 90, 700, 700 - S.brink * 90); };
+      S.load = (src,tint,appear,id,pair) => {
+        S.reset(); S.id=id; S.color=tint; S.pair=pair; S.sleeping=false;
+        img=pair?.[1] || new Image(); if (!pair) img.src=src;
+        S.gone = S.goneTo = S.brink = S.brinkTo = 0; canvas.width = canvas.height = 700;
+      };
+      S.draw = (t, dt, now=performance.now()) => {
+        advance(now); if (calm()) { S.hurt = 0; S.gone = S.goneTo; }
+        S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * 4.5);
+        S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2);
+        c.clearRect(0, 0, 700, 700); if (!img?.naturalWidth) return;
+        c.globalAlpha = (1 - S.gone) * (S.sleeping ? .48 : 1); c.globalCompositeOperation = 'source-over';
+        c.drawImage(S.sleeping && S.pair?.[0] || img, S.hurt * 20 * Math.sin(t * 60), S.brink * 90, 700, 700 - S.brink * 90);
+      };
     }
     return S;
   }
