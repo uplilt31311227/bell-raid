@@ -338,7 +338,7 @@
     // 大廳和戰鬥共用畫布。同步進度重畫首頁時，同一隻魔王不用再解碼。
     $('.guardian').append(stage);
     if (prev?.dataset.lesson !== guardian.key) {
-      boss.shell = 0; UI.heat(0); boss.load(RAW['b' + guardian.key], guardian.tint);
+      boss.shell = 0; UI.heat(0); window.FoeSkill?.cancel(); boss.load(RAW['b' + guardian.key], guardian.tint);
     }
     $('.guardian').dataset.lesson = guardian.key;
     stage.classList.remove('off');
@@ -806,8 +806,12 @@
     function prepareStage() {
       (window.requestIdleCallback || (f => setTimeout(f, 200)))(() => {
         if (!chart.isConnected || chart.classList.contains('chosen') || getComputedStyle($('#stage')).opacity !== '0') return;
-        if (boss.resize?.(true)) requestAnimationFrame(prepareStage);
-        else if (run.floor === 6) UI.rehearse(foeL.key, foeL.boss, foeL.epithet).then(() => window.FoeSkill?.warm($('#app'), foeL.key)); // 下一格就是魔王，先備好登場動畫
+        window.FoeSkill?.prepare(foeL.key);
+        if (boss.resize?.(true, run.floor === 6 || undefined)) requestAnimationFrame(prepareStage);
+        else if (run.floor === 6) {
+          UI.rehearse(foeL.key, foeL.boss, foeL.epithet);
+          window.FoeSkill?.warm($('#app'), foeL.key);
+        }
       });
     }
     const max = view.scrollHeight - view.clientHeight;
@@ -1133,7 +1137,8 @@
   async function fight(n) {
     busy = true; const id = n.foe || foeL.key, big = !n.foe; B = run.fight || T.newFight(run, id, rnd, n); sel = -1;
     S.music(big ? run.fight ? 'boss' : 'off' : n.type === 'elite' ? 'elite' : 'tower'); const img = big ? RAW['b' + id] : RAW['e_' + id] || RAW['b' + foeL.key]; B.tint = TINT[id] || foeL.tint;
-    boss.load(img, B.tint, true); $('#screen').innerHTML = ''; ui(); $('#stage').classList.remove('off'); UI.heat(B.streak);
+    if (!big) window.FoeSkill?.cancel();
+    boss.load(img, B.tint, true, big ? id : null); $('#screen').innerHTML = ''; ui(); $('#stage').classList.remove('off'); UI.heat(B.streak);
     if (!seenSkills.has(B)) seenSkills.set(B, new Set());
     const ready = Promise.all([big && window.FoeSkill?.warm($('#app'), id), !B.over && UI.drill?.()]);
     if (run.fight) {
@@ -1239,6 +1244,7 @@
     if (k === 'phase') { $('#phase').textContent = '第二階段'; UI.pulse($('#phase')); UI.gain('fire', '魔王進入第二階段'); }
     if (k === 'reflect') { player(e.hp, B.block); UI.gain('reflect', '反震 −' + e.dmg); }
     if (k === 'stain' || k === 'echo') {
+      if (!e.hp) boss.reset();
       UI.hp($('#foe .hpbar'), e.hp, B.max);
       UI.gain(k === 'stain' ? 'ink' : 'shield', (k === 'stain' ? '墨痕' : '回音壁') + ' −' + e.dmg);
     }

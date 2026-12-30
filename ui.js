@@ -17,7 +17,7 @@ window.UI = (function () {
     const speed = now < slowTo && !FX.calm() ? .22 : 1;
     const dt = Math.min(.05, (now - last) / 1000) * speed;
     sceneTime += (now - last) * speed / 1000; last = now;
-    if (now >= freezeTo && !$('#stage').classList.contains('off')) boss.draw(sceneTime, dt);
+    if (now >= freezeTo && !$('#stage').classList.contains('off')) boss.draw(sceneTime, dt, now);
     if (now >= freezeTo || !window.Strike?.holding) pt.draw(dt, $('#modal').classList.contains('show'));
     requestAnimationFrame(loop);
   })(last);
@@ -109,11 +109,12 @@ window.UI = (function () {
     });
   }
   /* 打中魔王的演出 */
-  const center = () => { const r = $('#boss').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height * 0.52, r.width]; };
+  const center = () => { const b=boss.bounds(); return [b.cx,b.cy+b.width*.02,b.width]; };
   // 單一時間軸。跳過時同步套用末幀，下一次點牌可以直接使用新手牌。
   let active = null, degree = 0, lastHit = -Infinity, lastWide = -Infinity, lastWhite = -Infinity;
   function skip() {
     window.Strike?.clear();
+    if (active) boss.reset();
     if (active) active(true);
     if ($('#floats .combat-fx')) {
       document.querySelectorAll('#floats .combat-fx').forEach(e => e.remove());
@@ -200,9 +201,10 @@ window.UI = (function () {
     $('#floats').append(el);
     S.sfx(name, strength);
     setTimeout(() => el.remove(), 540);
+    if (foe && $('.counter[data-skill]')) return;
     if (FX.calm()) return;
     if (name === 'ward' || name === 'plate') {
-      pt.glyph(name, x, y, r, col, Math.min(4,strength));
+      if (name !== 'plate' || !$('.counter.defending')) pt.glyph(name, x, y, r, col, Math.min(4,strength));
       pt.burst(x,y,16,{ kind:'star', col, life:.35, up:95, r:4 });
     } else {
       pt.stream(x,y,tx,ty,col,down);
@@ -258,15 +260,21 @@ window.UI = (function () {
   function incoming({ m, brief, dmg, blocked, hp: endHp, max, shield, raid, update, status, defeat, afterHit, saved = 0 }) {
     const plan = incomingPlan(m, brief, raid);
     const { k, count, impacts, length:duration, soft } = plan;
-    if (k) try { FoeSkill.prepare(k); } catch (e) { console.warn(e); } // 先備好貼圖再起算，畫面和扣血才對得上
     const last = impacts.at(-1), settle = duration - tempo.rest;
     const root = document.createElement('div'), bar = $(raid ? '#p-w .pgs' : '#me .hpbar');
-    const x = innerWidth/2, y = Math.min(innerHeight*.52, bar.getBoundingClientRect().top*.81);
+    const lowered = !raid && boss.id && !soft;
+    const x = innerWidth/2, y = Math.min(innerHeight*(lowered ? .60 : .52), bar.getBoundingClientRect().top*.81);
     const r = Math.min(innerWidth*.28,innerHeight*.15);
     root.className = k && !count ? 'counter defending' : 'counter';
+    if (k) root.dataset.skill=k;
     root.style.top = y+'px';
     const cues = [], anim = [];
-    let left = dmg, guard = blocked, shook = false, skill;
+    let left = dmg, guard = blocked, shook = false, skill, articulated;
+    const stopBody = () => {
+      articulated=true;
+      boss.reset();
+      for (const a of $('#boss').getAnimations()) a.cancel();
+    };
     const frame = (at, fn) => cues.push([at,fn]);
     function number(kind,n,label,i) {
       const el = document.createElement('b');
@@ -282,7 +290,9 @@ window.UI = (function () {
       afterHit?.(0);
       if (!raid) {
         addEventListener('pagehide', skip);
-        if (k) try { skill = FoeSkill.play($('#app'), k, { ...plan, start }); } catch (e) { console.warn(e); } // 畫不出來就只出招，不卡住戰鬥
+        addEventListener('resize', stopBody);
+        if (count || k) articulated=boss.start(plan,start);
+        if (k) try { skill = FoeSkill.play($('#app'), k, { ...plan, start }); } catch (e) { console.warn(e); }
         return;
       }
       if (!count) return;
@@ -293,6 +303,8 @@ window.UI = (function () {
       ],360));
     });
     if (k) {
+      const color=k==='drain08' ? '#65e9ff' : boss.color;
+      if (!soft) for (const at of impacts) frame(at,()=>pt.burst(x,y,12,{col:color,life:.25,v:395,r:3}));
       const charge = {drain08:'drain', crag08:'enrage', fade10:'slow', bloom09:'enrage'};
       if (charge[k]) frame(impacts[0]*.42, () => S.sfx(charge[k]));
       if (!count) frame(last, () => S.sfx('clang'));
@@ -305,7 +317,7 @@ window.UI = (function () {
         const wind = i ? tempo.repeat : k ? tempo.wind : at;
         const ms = wind + tempo.recover;
         frame(at-tempo.lunge, () => S.sfx('lunge'));
-        if (!soft) frame(at-wind, () => anim.push($('#boss').animate([
+        if (!soft) frame(at-wind, () => !articulated && anim.push($('#boss').animate([
           {transform:'none', easing:'ease-out'},
           {transform:'translateY(-7%) scale(.87,.82)', offset:wind*.55/ms},
           {transform:'translateY(-4%) scale(.91,.76)', offset:wind*.78/ms, easing:'ease-in'},
@@ -322,7 +334,7 @@ window.UI = (function () {
         update(current+hit,rest);
         pt.glyph(kind,x,y,r,col,2,.32);
         pt.burst(x,y,32,{kind:'shard',col,v:470,r:7,life:.32});
-        if (!soft && !hit) anim.push($('#boss').animate([{translate:'0 0'},{translate:'0 -12%'},{translate:'0 0'}],270));
+        if (!soft && !hit && !articulated) anim.push($('#boss').animate([{translate:'0 0'},{translate:'0 -12%'},{translate:'0 0'}],270));
       });
       if (!hit && (stop || raid)) continue;
       const delay = stop ? (raid ? 135 : tempo.shatter) : 0;
@@ -334,7 +346,7 @@ window.UI = (function () {
         n.style.setProperty('--weight',.72+.37*weight);
         root.classList.add('blood');
         if (soft) return;
-        pt.glyph('wound',x+(i-(count-1)/2)*r*.65,y,r*(.86+weight*.53),'#ea957e',1,.4);
+        pt.glyph('wound',x+(i-(count-1)/2)*r*.65,y,r*(.86+weight*.53),k ? boss.color : '#ea957e',k ? .52 : 1,.4);
         pt.burst(x,y,18+34*weight,{kind:'shard',r:6,v:390+200*weight,life:.35,cols:['#ffcd96','#eb876a','#3d1719']});
         const distance = 6+weight*19;
         anim.push($('#app').animate([{transform:'none'}, {transform:'translateY('+distance+'px)',offset:.14},
@@ -351,6 +363,7 @@ window.UI = (function () {
     const change = raid ? (count ? duration-550 : 0) : last + (count ? tempo.status : 0);
     if (status) frame(change,status);
     if (defeat) frame(raid ? duration-405 : settle-tempo.fallen, () => {
+      if (!raid) stopBody();
       root.classList.add('fallen'); S.sfx('fallen');
       const mark = document.createElement('div');
       mark.className = 'last-heart';
@@ -371,6 +384,8 @@ window.UI = (function () {
     return timeline(duration,null,skipped => {
       if (!raid) {
         removeEventListener('pagehide', skip);
+        removeEventListener('resize', stopBody);
+        boss.reset();
         if (skipped) {
           quiet(true);
           for (const el of document.querySelectorAll('#bk,#phase,.active-relic')) {
@@ -426,7 +441,8 @@ window.UI = (function () {
       for (const a of bar.getAnimations({ subtree: true })) a.finish();
     } else if (performance.now() - (bar.lastLight ?? -Infinity) >= 350) {
       bar.lastLight = performance.now();
-      bar.querySelector('.now').animate([{ opacity: .12 }, { opacity: 1 }], 135);
+      const light = boss.id && $('.counter') ? [{ scale:'1 .35' }, { scale:'1 1' }] : [{ opacity:.12 }, { opacity:1 }];
+      bar.querySelector('.now').animate(light,135);
     }
   }
   // 每擊只讀一次位置。每張牌有自己的底數及護甲，剪紙和朱筆也走相同的結算。
@@ -465,6 +481,7 @@ window.UI = (function () {
         num.style.webkitTextStroke = num.style.paintOrder = '';
       }
       current = a;
+      num.style.translate = '';
       root.dataset.tier = t; root.dataset.raw = o.raw;
       const wide = !o.finale && t === 4 && performance.now() - lastWide >= 400;
       if (wide) lastWide = performance.now();
@@ -551,6 +568,7 @@ window.UI = (function () {
         (overflow ? '<span>' + (o.kill ? '超出 ' : '保留 ' ) + overflow + '</span>' : '') +
         (o.kill ? '<span>擊倒</span>' : '');
       if (o.kill) {
+        boss.reset();
         boss.goneTo = 1; window.Tunes?.fall(o.raid);
         if (instant) boss.gone = 1;
         else if (o.raid && !soft) slowTo = performance.now() + (o.finale ? 840 : 520);
@@ -561,6 +579,12 @@ window.UI = (function () {
       else S.sfx(o.dmg ? 'impact' : 'guard', t);
       if (soft) return;
       if (t >= 2 && navigator.vibrate && navigator.userActivation?.hasBeenActive) navigator.vibrate([0, 0, 15, 25, 40][t]);
+      if (!o.raid && !o.finale && !o.kill && o.dmg && (t>=2 || o.dmg>=o.max*.12)) {
+        // 弧光斬當下會擷取畫布分片，先讓切片取得受傷表情。
+        const snapshot=a.strike && !o.quiet && a.strike.of(o)==='b';
+        if (boss.start({hurt:true,length:280,snapshot},performance.now()))
+          num.style.translate = boss.id==='09' ? '24vw' : '-24vw';
+      }
       if (a.strike) {
         animations.forEach(anim => anim?.cancel());
         freezeTo = a.strike.land(boss, sceneTime);

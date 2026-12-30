@@ -5,26 +5,45 @@
   let soft = false;
   try { soft = localStorage.getItem('class-raid-soft') === '1'; } catch (_) {}
   const calm = () => reduced.matches || soft;
-  function setSoft(v) {
+  function setSoft(v,persist=true) {
     soft = v;
     document.documentElement.classList.toggle('soft', calm());
-    try { localStorage.setItem('class-raid-soft', soft ? '1' : '0'); } catch (_) {}
+    if (persist) try { localStorage.setItem('class-raid-soft', soft ? '1' : '0'); } catch (_) {}
   }
   document.documentElement.classList.toggle('soft', calm());
   reduced.addEventListener('change', () => document.documentElement.classList.toggle('soft', calm()));
-  const VS = 'attribute vec2 p;varying vec2 u;void main(){u=p*.5+.5;u.y=1.-u.y;gl_Position=vec4(p,0.,1.);}';
+  const VS = 'attribute vec2 p;varying vec2 u;void main(){u=p*vec2(.5,-.5)+.5;gl_Position=vec4(p,0.,1.);}';
   const FS = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
 precision mediump float;
 #endif
-varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,kind;uniform vec3 tint;
+varying vec2 u;
+uniform sampler2D tex;
+uniform float t,hurt,gone,rage,shell,brink,kind,flash,alpha;
+uniform vec3 tint, registration, sweep;
+uniform vec2 face;
+uniform float fringe;
   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
   float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
   void main(){
     float k=floor(t*7.);                                   // 每秒七格，像逐格重畫
     vec2 q=(u-.5)*1.12+.5;
+    q=(q-.5-registration.yz)/registration.x+.5;
+    float amount=sweep.z;
+    q-=sweep.xy*dot(q-.5,sweep.xy)*amount*.12;
+    // 只讓樹冠、根鬚、鬃毛和披風的外緣搖動。
+    if(fringe>0.){
+      float edge=smoothstep(.26,.50,distance(q,vec2(.5)));
+      float crown=1.-smoothstep(.18,.32,q.y);
+      float loose=fringe<1.5?crown*.4*(1.-smoothstep(.18,.27,abs(q.x-.5))):
+        fringe<2.5?max(crown,smoothstep(.76,.91,q.y)):
+        smoothstep(.63,.85,q.x)*(1.-smoothstep(.66,.87,q.y));
+      if(fringe>3.5) loose*=smoothstep(.33,.49,q.y);
+      float flow=edge*loose*smoothstep(.16,.29,distance(q,face));
+      q+=flow*vec2(.011*sin(t*2.6+q.y*9.+q.x*4.),.008*sin(t*2.+q.x*11.-q.y*6.));
+    }
     float br=sin(t*1.5)*.012;                              // 呼吸：腳不動，上半身起伏
     q.y+=(1.-u.y)*br;q.x+=sin(t*.9+u.y*2.5)*.007*(1.-u.y);
     // 剩兩成血的姿勢。kind 0：蜷縮發抖；1：往一邊垂倒；2：一條一條剝落
@@ -42,8 +61,23 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
     vec2 cell=floor(u*11.);
     q-=(u-.5+vec2(h(cell),h(cell+2.))*.25-.125)*gone*gone*.85;
     float inb=step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);
-    float l=texture2D(tex,q).r*inb;
-    float e=distance(u,vec2(.5));l*=smoothstep(.56,.44,e);
+    vec3 ink=texture2D(tex,q).rgb;
+    float m=ink.r;
+    // 只綁當格的一張圖。甩動時七點取樣，平時一點，破綻加兩點。
+    if(amount>.001){
+      vec2 v=sweep.xy*amount*.017;
+      ink=(ink*2.+texture2D(tex,q+v).rgb+texture2D(tex,q-v).rgb+
+          texture2D(tex,q+v*2.).rgb+texture2D(tex,q-v*2.).rgb+
+          texture2D(tex,q+v*3.).rgb+texture2D(tex,q-v*3.).rgb)*.125;
+      m=ink.r;
+    }else if(brink>.001){
+      vec2 o=vec2(.018,.006);
+      m=(m*2.+texture2D(tex,q+o).r+texture2D(tex,q-o).r)*.25;
+    }
+    float hi=max(ink.r,max(ink.g,ink.b)), lo=min(ink.r,min(ink.g,ink.b));
+    float color=step(.5,fringe)*smoothstep(.065,.22,(hi-lo)/max(.22,hi));
+    float l=mix(ink.r,hi,color)*inb;
+    if(fringe<.5) l*=1.-smoothstep(.44,.56,distance(u,vec2(.5)));
     l=smoothstep(.05,.92,l)*1.18;
     float keep=smoothstep(gone*1.25-.12,gone*1.25,d+.02);l*=mix(1.,keep,step(.001,gone));
     vec3 c=mix(vec3(1.),tint,.34+.3*sin(t*1.2+u.y*3.)*.3);
@@ -52,42 +86,200 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
     vec3 lit=vec3(0.);
     if(brink>.001){
       if(kind>1.5)c=mix(c,vec3(.78),.75*brink);
-      vec2 o=vec2(.018,0.);float m=(texture2D(tex,q+o).r+texture2D(tex,q-o).r+texture2D(tex,q+o.yx).r+texture2D(tex,q-o.yx).r)*.25*inb; // 只裂在身上
+      m*=inb;
       float g=abs(n(q*6.+11.)+(n(q*23.+4.)-.5)*.3-.5);           // 發光的裂痕：破綻
       lit=((1.-smoothstep(0.,.035,g))*vec3(1.,.86,.5)+(1.-smoothstep(0.,.13,g))*vec3(.5,.3,.05))*smoothstep(.06,.3,m)*brink*(.75+.25*sin(t*3.2))*(1.-gone);
     }
-    float s=shell*smoothstep(.03,.0,abs(fract((u.x+u.y)*6.+t*.08)-.5)*.5)*l;
+    float s=shell*(1.-smoothstep(0.,.03,abs(fract((u.x+u.y)*6.+t*.08)-.5)*.5))*l;
     c+=s*vec3(.3,.55,.7);
-    float body=smoothstep(.5,.2,distance(u,vec2(.5,.54)))*.72*(1.-gone);
+    float wave=sin(q.y*24.+q.x*14.+d*5.-t*6.);
+    float sparkle=pow(max(0.,sin(d*31.+t*8.+q.x*37.)),8.);
+    float shine=.94+.17*wave+.27*sparkle+.42*flash;
+    vec3 pigment=ink/max(hi,.01)*min(shine,1.04/max(l,.01));
+    c=mix(c*(1.+.11*flash),pigment,color);
+    float body=(1.-smoothstep(.2,.5,distance(u,vec2(.5,.54))))*.72*(1.-gone);
     float a=clamp(l+body*(1.-l),0.,1.);
-    gl_FragColor=vec4(c*l+lit,max(a,lit.r));
+    gl_FragColor=vec4(c*l+lit,max(a,lit.r))*alpha;
   }`;
 
   function Boss(canvas) {
     const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
     const S = { hurt: 0, gone: 0, rage: 0, shell: 0, tint: [1, 1, 1], ready: false, goneTo: 0, brink: 0, brinkTo: 0, kind: 0 };
-    let U = {}, img = null, width = 0;
-    new ResizeObserver(([entry]) => { width = entry.contentRect.width; }).observe(canvas);
+    const act=window.FoeAct, stage=canvas.parentElement, shadow=stage.querySelector?.('#boss-shadow');
+    const rest=act?.idle(), fields=['hurt','gone','rage','shell','brink','kind'];
+    let img, width=0, motion, pose=rest, bank;
+    new ResizeObserver(([entry])=>{ width=entry.contentRect.width; }).observe(canvas);
+    S.stage=()=>{
+      const {left,top,width}=stage.getBoundingClientRect();
+      return {left,top,width,vw:innerWidth,h:innerHeight};
+    };
+    S.bounds=()=>{
+      const r=canvas.getBoundingClientRect();
+      return {cx:r.left+r.width/2,cy:r.top+r.height/2,width:r.height,sx:r.width};
+    };
+    S.reset=()=>{
+      if (!motion) return;
+      motion=null; pose=rest;
+      canvas.style.scale=canvas.style.translate='';
+      if (shadow) shadow.style.visibility='';
+    };
+    S.start=(plan,start)=>{
+      S.reset();
+      if (!act || plan.soft || calm() || S.goneTo) return false;
+      const big=!!act.align['atk'+S.id];
+      const ready=big && bank?.id===S.id && bank.ready;
+      if (plan.hurt && !ready) return false;
+      motion={...plan,id:S.id,start,stage:S.stage(),big,ready};
+      if (big) motion.cuts=act.schedule(motion);
+      S.seek(0);
+      return big;
+    };
+    S.seek=ms=>{
+      if (!motion) return;
+      const {stage:base,big,ready}=motion, w=base.width;
+      if (!w) return;
+      if (big) {
+        pose=act.pose(motion.k,motion.snapshot ? Math.max(ms,100) : ms,motion);
+        if (!ready) { pose.key=null; pose.alpha=1; pose.blur=0; }
+        if (motion.hurt) return;
+        const view=act.camera(pose,base,motion.k);
+        if (shadow) shadow.style.visibility=pose.zoom>.02?'hidden':'';
+        canvas.style.scale=String(view.width/w);
+        canvas.style.translate=(view.cx-base.left-w/2)+'px '+(view.cy-base.top-w/2)+'px';
+      } else {
+        const z=act.zoom(ms,motion.length);
+        const sx=Math.max(.23,Math.min(.49,base.vw*1.34/w-1));
+        canvas.style.scale=(1+sx*z)+' '+(1+.49*z);
+        canvas.style.translate='0 '+base.h*.105*z+'px';
+      }
+    };
+    function advance(now) {
+      if (calm() || S.goneTo || (motion && !motion.paused && now-motion.start>=motion.length)) S.reset();
+      if (motion) S.seek(Math.max(0,now-motion.start));
+    }
+    if (act) {
+      addEventListener('resize',S.reset);
+      addEventListener('pagehide',S.reset);
+    }
     if (gl) {
+      const U={}, previous={};
+      let picture, still=false, lost=false;
       const sh = (ty, s) => { const o = gl.createShader(ty); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
-      const setup = () => {
-        const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); gl.useProgram(pr);
-        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-        const a = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-        ['t', 'hurt', 'gone', 'rage', 'shell', 'brink', 'kind', 'tint'].forEach(k => { U[k] = gl.getUniformLocation(pr, k); });
+      function texture(image) {
+        const tex=gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D,tex);
+        for (const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+        return tex;
+      }
+      function setup() {
+        const pr=gl.createProgram();
+        gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));
+        gl.linkProgram(pr); gl.useProgram(pr);
+        const a=gl.getAttribLocation(pr,'p');
+        gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+        gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+        gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+        for (const k of [...fields,'t','tint','registration','face','fringe','sweep','flash','alpha'])
+          U[k]=gl.getUniformLocation(pr,k);
+      }
+      function render(image,p,t,state) {
+        const [scale,x,y,fx,fy]=act?.align[p.key] || [1,0,0,0,0];
+        gl.bindTexture(gl.TEXTURE_2D,image);
+        gl.uniform3f(U.registration,scale,x,y);
+        gl.uniform2f(U.face,fx,fy);
+        const fringe=p.key==='hoof10_1' ? 4 : p.key ? bank.fringe : 0;
+        gl.uniform1f(U.fringe,fringe);
+        gl.uniform3f(U.sweep,p.dx,p.dy,p.blur);
+        gl.uniform1f(U.flash,p.flash);
+        gl.uniform1f(U.alpha,p.alpha);
+        for (const k of fields) gl.uniform1f(U[k],state[k]);
+        gl.uniform1f(U.t,t%600); gl.uniform3fv(U.tint,S.tint);
+        gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+      }
+      // 暖機只畫到離屏的 8×8 色彩緩衝，不能改到當前魔王。
+      function warm(pack) {
+        const fb=gl.createFramebuffer(), rb=gl.createRenderbuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+        gl.bindRenderbuffer(gl.RENDERBUFFER,rb);
+        gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA4,8,8);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,rb);
+        gl.viewport(0,0,8,8);
+        try {
+          const key='atk'+pack.id, image=pack.images[key];
+          render(image,rest,0,S);
+          for (const [key,tex] of Object.entries(pack.images)) render(tex,{...rest,key},0,S);
+          for (const kind of [0,1,2]) {
+            const state={kind,brink:.5,gone:.2,rage:1,hurt:.3,shell:1};
+            render(image,{...rest,key,flash:1,dx:1,blur:kind===1 ? 1 : 0},1,state);
+          }
+        } finally {
+          gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+          gl.deleteRenderbuffer(rb); gl.deleteFramebuffer(fb);
+          gl.viewport(0,0,canvas.width,canvas.height);
+        }
+      }
+      function release() {
+        if (bank && !lost) for (const tex of Object.values(bank.images)) gl.deleteTexture(tex);
+        bank=null;
+      }
+      async function prepare(pack,source) {
+        for (const key of Object.keys(act.align)) {
+          if (!key.includes(pack.id)) continue;
+          if (!source[key]) throw Error('缺少姿勢 '+key);
+          const im=new Image();
+          im.src=source[key];
+          await im.decode();
+          // 若第一招已開始，整招都用待機圖，空檔再繼續上傳。
+          while (bank===pack && motion) await new Promise(requestAnimationFrame);
+          if (bank!==pack) return false;
+          pack.images[key]=texture(im);
+        }
+        warm(pack);
+        pack.ready=true;
+        return true;
+      }
+      S.prepare=(id,source)=>{
+        if (lost || !act?.align['atk'+id]) return false;
+        if (id!==bank?.id) {
+          release();
+          const pack=bank={id,images:{},ready:false,fringe:id==='08' ? 1 : id==='09' ? 2 : 3};
+          pack.job=prepare(pack,source).catch(e=>{
+            if (bank===pack) release();
+            console.warn(e); return false;
+          });
+        }
+        return bank.job;
       };
-      const upload = () => {
-        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]].forEach(([k, v]) => gl.texParameteri(gl.TEXTURE_2D, k, v));
-        S.ready = true;
-      };
+      function upload() {
+        if (lost) return;
+        if (picture) gl.deleteTexture(picture);
+        picture=texture(img);
+        still=false; S.ready=true;
+      }
       setup();
-      canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); S.ready = false; });
-      canvas.addEventListener('webglcontextrestored', () => { setup(); if (img) upload(); });
-      S.load = (src, tint, appear) => { S.ready = false; S.gone = appear ? 1 : 0; S.goneTo = 0; S.hurt = S.rage = S.brink = S.brinkTo = 0; S.tint = [1, 3, 5].map(i => parseInt(tint.substr(i, 2), 16) / 255); const im = new Image(); im.onload = () => { img = im; upload(); }; im.src = src; };
-      S.resize = (staged = false) => {
-        const px = Math.min(1000, Math.round(width * Math.min(2, devicePixelRatio || 1)));
+      canvas.addEventListener('webglcontextlost',e=>{
+        e.preventDefault(); lost=true; S.ready=false; S.reset(); release(); picture=null;
+      });
+      canvas.addEventListener('webglcontextrestored',()=>{
+        lost=false; setup();
+        if (img?.naturalWidth) upload();
+        if (S.id && window.POSE?.[S.id]) S.prepare(S.id,POSE[S.id]);
+      });
+      S.load=(src,tint,appear,id)=>{
+        if (bank && bank.id!==id) release();
+        S.reset(); S.id=id; S.color=tint;
+        S.ready=false; S.gone=appear?1:0; S.goneTo=0; S.hurt=S.rage=S.brink=S.brinkTo=0;
+        S.tint=[1,3,5].map(i=>parseInt(tint.substr(i,2),16)/255);
+        const im=img=new Image();
+        im.onload=()=>{ if (img===im) upload(); }; im.src=src;
+      };
+      S.resize=(staged=false,big=!!act?.align['atk'+S.id])=>{
+        const limit=big ? (innerWidth<600 ? 900 : 1100) : 1000;
+        const px=Math.min(limit,Math.round(width*(big?1.72:1)*Math.min(2,devicePixelRatio || 1)));
         if (!px || (canvas.width === px && canvas.height === px)) return;
+        still=false;
         if (canvas.height !== px) {
           canvas.height = px;
           if (staged && canvas.width !== px) return true;
@@ -95,23 +287,34 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
         if (canvas.width !== px) canvas.width = px;
         gl.viewport(0, 0, px, px);
       };
-      S.draw = (t, dt) => {
+      S.draw=(t,dt,now=performance.now())=>{
+        if (lost) return;
         if (calm()) { S.hurt = 0; S.gone = S.goneTo; t = 0; }
+        advance(now);
         S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * (S.goneTo < S.gone ? 2.4 : 4.5)); if (S.gone < 0.004 && !S.goneTo) S.gone = 0; S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2);
         S.resize();
+        // 柔和模式保留上一張靜止畫面，狀態改變或要做切片時才重畫。
+        if (act?.align['atk'+S.id] && calm() && S.ready) {
+          let changed=!still || !dt;
+          for (let i=0;i<fields.length;i++) {
+            const k=fields[i];
+            if (previous[k]!==S[k]) { previous[k]=S[k]; changed=true; }
+          }
+          if (!changed) return;
+          still=true;
+        } else still=false;
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         if (!S.ready) return;
-        ['hurt', 'gone', 'rage', 'shell', 'brink', 'kind'].forEach(k => gl.uniform1f(U[k], S[k]));
-        gl.uniform1f(U.t, t % 600); gl.uniform3fv(U.tint, S.tint); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const frame=pose || {dx:0,dy:0,blur:0,alpha:1,flash:0};
+        render(frame.key ? bank.images[frame.key] : picture,frame,t,S);
       };
     } else { // 沒有 WebGL 就直接貼圖
       const c = canvas.getContext('2d');
-      S.load = (src, tint) => { img = new Image(); img.src = src; S.gone = S.goneTo = S.brink = S.brinkTo = 0; canvas.width = canvas.height = 700; };
-      S.draw = (t, dt) => { if (calm()) { S.hurt = 0; S.gone = S.goneTo; } S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * 4.5); S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2); c.clearRect(0, 0, 700, 700); if (!img || !img.complete) return; c.globalAlpha = 1 - S.gone; c.globalCompositeOperation = 'source-over'; c.drawImage(img, S.hurt * 20 * Math.sin(t * 60), S.brink * 90, 700, 700 - S.brink * 90); };
+      S.load = (src,tint,appear,id) => { S.reset(); S.id=id; S.color=tint; img = new Image(); img.src = src; S.gone = S.goneTo = S.brink = S.brinkTo = 0; canvas.width = canvas.height = 700; };
+      S.draw = (t, dt, now=performance.now()) => { advance(now); if (calm()) { S.hurt = 0; S.gone = S.goneTo; } S.hurt = Math.max(0, S.hurt - dt * 2.6); S.gone += (S.goneTo - S.gone) * Math.min(1, dt * 4.5); S.brink += (S.brinkTo - S.brink) * Math.min(1, dt * 3.2); c.clearRect(0, 0, 700, 700); if (!img || !img.complete) return; c.globalAlpha = 1 - S.gone; c.globalCompositeOperation = 'source-over'; c.drawImage(img, S.hurt * 20 * Math.sin(t * 60), S.brink * 90, 700, 700 - S.brink * 90); };
     }
     return S;
   }
-
   function Particles(canvas) {
     const c = canvas.getContext('2d'), P = []; let W = 0, H = 0, ambient = null, acc = 0;
     const pool = [];
@@ -225,9 +428,9 @@ varying vec2 u;uniform sampler2D tex;uniform float t,hurt,gone,rage,shell,brink,
           c.save(); c.translate(i*.29, .09*i); c.scale(1, Math.min(1,u*6)*(1-.14*Math.abs(i)));
           c.beginPath(); c.moveTo(.22,-1.28); c.quadraticCurveTo(-.13,-.27,-.06,1.23);
           c.lineTo(-.18,.36); c.lineTo(-.14,.04); c.lineTo(-.22,.13); c.closePath();
-          c.globalAlpha = Math.min(1, k*2.7);
+          c.globalAlpha = Math.min(1, k*2.7)*p.strength;
           c.lineWidth = .09; c.strokeStyle = '#220e14'; c.stroke();
-          c.fillStyle = '#d45a46'; c.fill(); c.lineWidth = .017; c.strokeStyle = '#ffdfbc'; c.stroke();
+          c.fillStyle = p.strength<1 ? p.col : '#d45a46'; c.fill(); c.lineWidth = .017; c.strokeStyle = '#ffdfbc'; c.stroke();
           c.restore();
         }
       } else {
