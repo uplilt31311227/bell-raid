@@ -616,7 +616,7 @@
   const seenOf = (k, l) => { const a = k.seen || (k.seen = {}); return Array.isArray(a[l.id]) ? a[l.id] : (a[l.id] = []); };
   const markSeen = qi => { const a = seenOf(K(), cur); if (!a.includes(qi)) a.push(qi); };
   const freshFirst = (k, l) => { const a = seenOf(k, l), all = R.shuffle(l.qs.map((_, n) => n), rnd); return [...all.filter(n => !a.includes(n)), ...all.filter(n => a.includes(n))]; };
-  /* 出題：到期的錯題先出，再照順序；全部出完就重排，一樣是沒做過的先。 */
+  /* 出題：同一場不重複，答錯的留到下一堂。跳過沒答的題隔幾題補上，其餘照順序；全部出完就重排，一樣是沒做過的先。 */
   function nextQ() {
     const i = B.requeue.findIndex(x => x.at <= bt().q);
     if (i >= 0) return B.requeue.splice(i, 1)[0].q;
@@ -628,7 +628,7 @@
     B.stats.total++; markSeen(qi);
     B.streak = right ? (B.streak || 0) + 1 : 0; UI.heat(B.streak);
     if (right) { B.stats.right++; if (at >= 0) m.splice(at, 1); }
-    else { if (at < 0) m.push(qi); if (!B.stats.miss.includes(qi)) B.stats.miss.push(qi); if (!B.requeue.some(x => x.q === qi)) B.requeue.push({ q: qi, at: bt().q + 4 }); }
+    else { if (at < 0) m.push(qi); if (!B.stats.miss.includes(qi)) B.stats.miss.push(qi); }
   }
 
   /* 顯示題目並等老師或學生點答案。回傳是否答對。 */

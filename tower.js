@@ -66,7 +66,7 @@
     stamp:  ['票', '舊郵票', '每打贏一場，回復 4 點生命。'],
     cutout: ['剪', '剪紙', '每回合用第三張牌時，造成 5 點傷害。'],
     bamboo: ['簡', '斷簡', '每回合少抽一張，第一張攻擊牌再打一次，傷害減半。'],
-    notebook: ['簿', '錯題本', '這趟答錯的題再來時，答對多 1 墨。'],
+    notebook: ['簿', '錯題本', '每答錯一題記一筆，之後答對一題就用掉一筆，多 1 墨。'],
     blank: ['白', '留白', '回合結束時，每點剩墨擋 4。'],
     overnight: ['宿', '宿墨', '打贏時，一半墨痕帶到下一場。'],
     twobrush: ['雙', '雙色筆', '同回合用兩個流派的牌抽一張，每回合一次。'],
@@ -218,7 +218,7 @@
     const school = own(SCHOOLS, o.school) ? o.school : null;
     const run = clean({ v: 2, lesson, lv, hp, max: hp, school, pace: [1, 2].includes(o.pace) ? o.pace : 0,
       deck: deck.map(c => ({ ...c })), relics: [], found: [], map: makeMap(o.mapR || r, lesson), floor: -1, col: 0,
-      done: true, right: 0, asked: 0, seen: [], misses: [], fixed: [], retry: o.retry ?? null });
+      done: true, right: 0, asked: 0, seen: [], used: [], misses: [], fixed: [], retry: o.retry ?? null });
     if (school) {
       const replaced = new Set();
       ['strike', 'guard'].forEach((id, i) => {
@@ -347,7 +347,8 @@
     if (phase === 'late') right = false;
     run.asked++;
     if (right) run.right++;
-    const out = { right, heal: 0, repeat: false };
+    const out = { right, heal: 0 };
+    if (qi != null && !(run.used ||= []).includes(qi)) run.used.push(qi);
     if (!run.v || qi == null) return out;
     const misses = run.misses ||= [], fixed = run.fixed ||= [];
     if (run.retry === qi) run.retry = null;
@@ -355,8 +356,6 @@
       if (!misses.includes(qi)) misses.push(qi);
       run.lastMiss = qi;
     } else {
-      out.repeat = misses.includes(qi);
-      if (out.repeat) misses.splice(misses.indexOf(qi), 1);
       if ((ctx.oldWrong || (old?.w && (old.wrongDay ?? old.d) < day)) && fixed.length < 3 && !fixed.includes(qi)) {
         fixed.push(qi); out.heal = heal(run, 3);
       }
@@ -382,7 +381,7 @@
     else { b.streak = 0; b.beads = Math.floor((b.beads || 0) / 2); }
     b.ink = right ? CFG.right : CFG.wrong;
     if (right && has(run, 'shell') && b.streak % 3 === 0) b.ink++;
-    if (right && result.repeat && has(run, 'notebook')) { b.ink++; events.push({ type: 'notebook', ink: 1 }); }
+    if (right && run.misses?.length && has(run, 'notebook')) { run.misses.shift(); b.ink++; events.push({ type: 'notebook', ink: 1 }); }
     if (has(run, 'scale')) {
       if (right) b.ink++;
       else { const dmg = Math.min(3, run.hp - 1); run.hp -= dmg; events.push({ type: 'scale', dmg }); }
@@ -558,15 +557,14 @@
     if (!right) { m.b = 0; m.w++; m.wrongDay ??= day; m.d = day; m.hot = true; } else { if (m.d !== day || (!m.b && !m.hot)) m.b = Math.min(4, m.b + 1); m.d = day; delete m.hot; }
     return m;
   }
-  /* 選下一題：剛錯的、班上常錯的、不熟的、很久沒看的優先；最近三題不重複。 */
+  /* 選下一題：剛錯的、班上常錯的、不熟的、很久沒看的優先。同一趟出過的題（run.used）不再出；整課都出完才從頭來。 */
   function nextQ(mem, total, o, r) {
     o = o || {}; const recent = (o.recent || []).slice(-3); let best = null, score = Infinity;
-    const eligible = q => q >= 0 && q < total && !o.skip?.includes(q) && (!o.allowed || o.allowed.includes(q));
+    const open = q => q >= 0 && q < total && !o.skip?.includes(q) && (!o.allowed || o.allowed.includes(q));
+    let used = o.run?.used || [];
+    if (used.length && !Array.from({ length: total }, (_, q) => q).some(q => open(q) && !used.includes(q))) used = [];
+    const eligible = q => open(q) && !used.includes(q);
     if (o.run?.retry != null && eligible(o.run.retry)) return o.run.retry;
-    if (o.run && has(o.run, 'notebook')) {
-      const retry = o.run.misses?.find(q => eligible(q) && !recent.includes(q));
-      if (retry != null) return retry;
-    }
     for (let q = 0; q < total; q++) {
       if (recent.includes(q) || !eligible(q)) continue;
       const m = mem[q], gap = m ? o.day - m.d : 9, rest = m ? [0, 1, 3, 7, 14][m.b] : 0;

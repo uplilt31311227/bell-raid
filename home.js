@@ -1640,6 +1640,7 @@
   }
   async function top() {
     const k = foeL.key, lv = run.lv + 1, prize = V.clearKey(k, run.lv);
+    $('#floats').querySelectorAll('.gain').forEach(e => e.remove()); // 合計不可蓋住結局人物
     if (!B.finished) {
       const up = lv > (H.best[k] || 0);
       B.finished = { up, result: tally(true), take: H.bring[k] ? [] : T.takeHome(run) };

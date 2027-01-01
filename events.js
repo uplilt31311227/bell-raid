@@ -69,7 +69,7 @@
     } else if (ctx.qs) {
       const allowed = Pace.filter(ctx.qs, run.pace), mem = ctx.mem || {};
       s.before ||= (ctx.recent || []).slice(-3); // 進奇遇前剛出過的題
-      const recent = [...s.before, ...s.recent || []], wrong = allowed.filter(i => mem[i]?.w && !recent.slice(-3).includes(i));
+      const recent = [...s.before, ...s.recent || []], wrong = allowed.filter(i => mem[i]?.w && !run.used?.includes(i) && !recent.slice(-3).includes(i));
       s.qi = s.kind === 'again' && wrong.length ? T.pick(wrong, r) :
         T.nextQ(mem, ctx.qs.length, { ...ctx, recent, run, allowed }, r);
       if (s.qi == null) return done(s, { empty: true });
